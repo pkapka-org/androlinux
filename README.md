@@ -178,6 +178,17 @@ To try the image on an x86 Linux desktop, use Termux's proot (built from
 proot 5.1 is too old: it doesn't handle the `faccessat2` system call, so `apt install`
 fails with a dpkg access error. `rootfs/run-on-desktop.sh` runs it.
 
+### Tests on devices
+
+`android/app/src/androidTest/.../SetupOnDeviceTest.kt` goes through setup the way a child
+would, then checks `apt`, Python, `realpath` and hoodfit inside the app's own process.
+
+- **Emulator or USB phone:** `sh android/scripts/run-device-test.sh <image.tar.xz>`
+- **GitHub Actions:** every push runs the unit tests; pushes to `main` also run the device
+  test in an Android 14 x86_64 emulator (logs and screenshots are saved with the run).
+- **Real phones in Firebase Test Lab:** `sh android/scripts/firebase-test.sh <arm64 image>`
+  (instructions at the top of the script).
+
 ## Contributing
 
 We need:
