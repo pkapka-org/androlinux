@@ -111,14 +111,22 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the full design and the `hoodfit` comma
 
 ---
 
-## Repositories
+## Download
 
-| Repository | Contents |
+Each [release](https://github.com/pkapka-org/androlinux/releases) holds:
+
+| File | What it is |
 |---|---|
-| `androlinux-app` | Android app: GUI, session manager, display, key vault |
-| `androlinux-rootfs` | Scripts that build the Debian image and app packs |
-| `hoodfit` | The `hoodfit` command-line tool (runs inside Linux) |
-| `hoodfit-plugins` | Community hardware/provider manifests, packaged for `apt` |
+| `androlinux-debug.apk` | The app (phones: arm64; also x86_64 emulators and Chromebooks) |
+| `androlinux-rootfs-arm64.tar.xz` | The Linux image for phones |
+| `androlinux-rootfs-amd64.tar.xz` | The Linux image for x86_64 devices |
+| `manifest-<arch>.json`, `*.sha256` | Size and checksum the app checks before unpacking |
+
+The app downloads the right image from the latest release by itself. To save mobile data,
+one person can download the image once and share the file; the setup screen accepts it.
+
+Everything lives in this one repository for now. Community hardware plug-ins may move to
+their own repository later.
 
 ---
 

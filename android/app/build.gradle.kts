@@ -20,7 +20,7 @@ android {
         // Folder holding manifest-<arch>.json and the images. Override for testing:
         //   ./gradlew assembleDebug -Pandrolinux.rootfsBaseUrl=http://10.0.2.2:8000/
         val rootfsBase = (project.findProperty("androlinux.rootfsBaseUrl") as String?)
-            ?: "https://github.com/androlinux/androlinux-rootfs/releases/latest/download/"
+            ?: "https://github.com/pkapka-org/androlinux/releases/latest/download/"
         buildConfigField("String", "ROOTFS_BASE_URL", "\"$rootfsBase\"")
     }
 
