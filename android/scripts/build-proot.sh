@@ -44,10 +44,15 @@ LIBS=$WORK/libs
 mkdir -p "$LIBS"
 cp "$OUT/libtalloc.so" "$LIBS/libtalloc.so"
 cp "$OUT/libandroid-shmem.so" "$LIBS/libandroid-shmem.so"
+# Only talloc.h: adding all of /usr/include would mix the desktop's C library
+# headers into the Android build.
+INC=$WORK/include
+mkdir -p "$INC"
+cp "$TALLOC_INCLUDE/talloc.h" "$INC/"
 
 make -C "$WORK/proot/src" -j"$(nproc)" \
   CC="$CC" LD="$CC" STRIP="$TOOLS/llvm-strip" OBJCOPY="$TOOLS/llvm-objcopy" OBJDUMP="$TOOLS/llvm-objdump" \
-  CFLAGS="-I$TALLOC_INCLUDE -O2 -DARG_MAX=131072 -Wno-error=implicit-function-declaration -Wno-deprecated-declarations" \
+  CFLAGS="-I$INC -O2 -DARG_MAX=131072 -Wno-error=implicit-function-declaration -Wno-deprecated-declarations" \
   LDFLAGS="-L$LIBS -ltalloc -landroid-shmem -Wl,-z,max-page-size=16384" \
   proot
 
