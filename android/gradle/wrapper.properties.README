@@ -1,0 +1,3 @@
+Generate the Gradle wrapper once with a local Gradle 8.10+:
+    gradle wrapper --gradle-version 8.10.2
+Then build with ./gradlew assembleDebug and test with ./gradlew test

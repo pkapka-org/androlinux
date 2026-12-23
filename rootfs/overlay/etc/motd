@@ -1,0 +1,7 @@
+
+  Welcome to AndroLinux: a real Linux computer on your phone.
+
+  sudo apt install <name>        install software
+  androlinux-pack list           optional packs (coding, notebooks, office, desktop)
+  hoodfit status                 extra hardware you've plugged in
+

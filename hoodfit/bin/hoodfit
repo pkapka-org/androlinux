@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Launcher installed as /usr/local/bin/hoodfit inside AndroLinux."""
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("HOODFIT_LIB", "/usr/local/lib/hoodfit"))
+from hoodfit.cli import main  # noqa: E402
+
+sys.exit(main())

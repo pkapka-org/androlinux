@@ -1,0 +1,5 @@
+// proot can't switch users, so apt downloads as root instead of _apt.
+APT::Sandbox::User "root";
+// Keep downloads small on phones and mobile data.
+APT::Install-Recommends "false";
+Acquire::Languages "none";

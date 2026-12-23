@@ -1,0 +1,3 @@
+hoodfit keeps plugged-in hardware in hardware.json here, and extra plug-in
+manifests in plugins/. Keys and tokens are NOT stored here: they live in the
+AndroLinux app's encrypted key vault.

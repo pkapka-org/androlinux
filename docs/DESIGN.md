@@ -1,0 +1,264 @@
+# AndroLinux: Design Spec
+
+Status: draft for community review.
+
+## 1. Goals
+
+1. **A real Linux computer as an Android app.** No root, no replacing Android, no special phone.
+2. **Offline first.** After setup, everything works with no internet.
+3. **It runs everything; only the scale changes.** Anything a Linux ARM64 terminal can run should run here, including `sudo apt`, compilers, notebooks and terminal tools such as Claude Code.
+4. **Bring your own hardware (BYOK).** Users who want more power rent or own it themselves and plug it in. The project runs no servers and handles no money.
+5. **Built for kids on cheap phones.** Simple GUI, small downloads, safe defaults, parent/teacher controls.
+
+### Non-goals
+
+- Running Linux as the phone's main OS (postmarketOS covers that).
+- Offloading live desktop rendering to remote machines (network delay makes it unusable).
+- Hosting compute, AI or storage for users.
+
+---
+
+## 2. Architecture
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ Android                                                  │
+│ ┌──────────────────────────────────────────────────────┐ │
+│ │ AndroLinux app (Kotlin)                              │ │
+│ │  • GUI: launcher, setup wizard, settings, Hardware   │ │
+│ │  • Session manager (foreground service)              │ │
+│ │  • Display + input bridge (X11 / VNC → Android)      │ │
+│ │  • Audio bridge (PulseAudio → AAudio)                │ │
+│ │  • Key vault (Android Keystore, encrypted)           │ │
+│ │  • Local control socket  ◄──────────────┐            │ │
+│ ├─────────────────────────────────────────┼────────────┤ │
+│ │ proot (bundled as lib*.so in the APK)   │            │ │
+│ ├─────────────────────────────────────────┼────────────┤ │
+│ │ Linux world: Debian ARM64               │            │ │
+│ │  • apt, sudo, bash, normal userland     │            │ │
+│ │  • hoodfit CLI ─────────────────────────┘            │ │
+│ │  • hoodfit plug-ins (apt packages)                   │ │
+│ └──────────────────────────────────────────────────────┘ │
+└──────────────────────────────────────────────────────────┘
+          │ SSH / HTTPS, only when the user plugs something in
+          ▼
+   User's own hardware: rented GPU, server, Jupyter kernel, storage
+```
+
+### 2.1 Linux world
+
+- **Distribution:** Debian stable, ARM64. An armv7 (32-bit) build is an open question for older phones.
+- **Execution:** proot (ptrace-based). Programs run natively on the phone's CPU, with no emulation.
+- **`sudo`:** works inside proot as fake root. `apt`, `dpkg` and system packages behave normally.
+- **Image:** built reproducibly with `debootstrap` in `androlinux-rootfs`, downloaded once, checksum-verified, unpacked to app-private storage.
+- **App packs:** optional meta-packages that keep the base image small: `androlinux-pack-coding`, `androlinux-pack-office`, `androlinux-pack-notebooks`.
+
+### 2.2 Android app
+
+- **Executable restriction (Android 10+):** apps can't execute files they downloaded into their data folder. `proot` and its loader ship inside the APK as `lib*.so` files, which Android unpacks to the app's executable native-library folder.
+- **Staying alive:** a foreground service with a persistent notification. The setup wizard asks to ignore battery optimization and shows phone-maker-specific instructions (Xiaomi, Oppo, Vivo, Samsung) for allowing the app to keep running.
+- **Phantom process killer (Android 12+):** Android may kill an app's child processes when there are more than 32 of them or they use a lot of CPU (users see "signal 9"). On Android 14+ the fix is a switch in Developer options ("Disable child process restrictions"); on Android 12–13 it takes an adb command. The setup wizard must explain this, and the app should detect when Linux processes get killed.
+- **Processors:** `arm64-v8a` for phones; `x86_64` for emulators and Intel/AMD Chromebooks. The app picks `manifest-<arch>.json` for its processor.
+- **Display:** VNC first (simple); a native X11 server drawing to an Android Surface later (faster).
+- **External screen:** with USB-C video out, show the desktop on a monitor and use the phone as touchpad and keyboard.
+
+### 2.3 GUI
+
+The GUI is the project's own work and the main thing that makes AndroLinux usable by kids.
+
+- Android-native (Jetpack Compose) launcher with big icons for Linux apps.
+- Setup wizard: storage check, choose app packs, battery settings, optional parent/teacher PIN.
+- Built-in terminal, always one tap away.
+- **Hardware** screen: the GUI front end for `hoodfit` (add, test, remove, status).
+- A status badge showing where things run: "This phone" or "Plugged in: <name>".
+
+---
+
+## 3. hoodfit: virtual hardware plug-ins
+
+`hoodfit` is a command-line tool inside Linux. It plugs remote hardware the user brings into AndroLinux and makes it plug-and-play. The GUI's Hardware screen calls the same tool.
+
+Users who prefer can skip it entirely and use plain `ssh`, `rsync` and `sshfs`. hoodfit is a convenience layer, never a gate.
+
+### 3.1 Commands
+
+```bash
+# Keys and tokens
+sudo hoodfit keys set <provider>               # prompts for the token (recommended)
+sudo hoodfit keys set <provider> --stdin       # read the token from a pipe
+sudo hoodfit keys set <provider> --token "…"   # allowed, but warns: saved in shell history
+sudo hoodfit keys list                         # provider names only, never the values
+sudo hoodfit keys remove <provider>
+
+# Hardware
+sudo hoodfit add gpu     --ssh user@host [--port 22] [--name gpu1]
+sudo hoodfit add cpu     --ssh user@host [--name big-cpu]
+sudo hoodfit add kernel  --jupyter https://host:8888 [--name remote-py]
+sudo hoodfit add storage --ssh user@host:/path [--name drive]
+sudo hoodfit add <type>  --plugin <plugin-name>   # use a community provider plug-in
+sudo hoodfit remove <name>
+
+# Use
+hoodfit status                         # what's plugged in, online or offline, and basic specs
+hoodfit test <name>                    # check connection and hardware (e.g. nvidia-smi)
+hoodfit run --on <name> -- <command>   # sync files, run remotely, bring results back
+hoodfit shell <name>                   # open an SSH shell on that machine
+hoodfit sync <name> --push|--pull [--dir .]   # send or fetch files with remote storage
+hoodfit plugins                        # list installed plug-ins
+```
+
+Storage is synced, not mounted: mounting (sshfs, rclone mount) needs FUSE,
+which apps can't use on unrooted Android. S3-compatible storage is planned
+as a plug-in.
+
+`--keys "YOUR TOKENS HERE"` style is supported for convenience but discouraged, because the token ends up in the shell history and the process list. The prompt and `--stdin` forms avoid that.
+
+### 3.2 How `hoodfit run` works
+
+1. Hash the files on both sides (sha256) and upload only what changed (tar over SSH; the remote needs only coreutils, find and tar, not rsync). `.git`, `__pycache__` and patterns in `.hoodfitignore` stay on the phone.
+2. Run the command on the target machine in `~/androlinux-jobs/<job-id>/`.
+3. Stream the output live to the terminal.
+4. Copy new and changed files back into the local folder.
+5. If the target can't be reached: fail clearly, or run locally with `--fallback local`.
+
+### 3.3 Key handling
+
+- Tokens and SSH private keys are passed through the local control socket to the Android **key vault** (encrypted with the Android Keystore).
+- They are never written into the Linux filesystem or any synced folder.
+- For SSH, `hoodfit` generates an ed25519 key pair and shows the public key for the user to add at their provider. The private key stays in the vault, and the app makes it available to `ssh` only while a hoodfit connection is in use (agent-style).
+- Optional parent/teacher PIN required for `keys set`, `add` and `remove`.
+
+### 3.4 Plug-ins are apt packages
+
+Community providers are packaged as small Debian packages from the project's signed apt repository:
+
+```bash
+sudo apt install hoodfit-plugin-generic-ssh-gpu
+sudo apt install hoodfit-plugin-jupyter
+sudo apt install hoodfit-plugin-s3-storage
+```
+
+Each package installs a manifest in `/usr/share/hoodfit/plugins/`:
+
+```yaml
+name: generic-ssh-gpu
+type: gpu
+connect: ssh
+needs_key: ssh            # ssh | token | none
+check: nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+workdir: ~/androlinux-jobs/{job}
+run: "cd {workdir} && {command}"
+```
+
+Plug-in rules for the official repository:
+- The manifest is reviewed by maintainers before it's accepted.
+- No plug-in may collect data beyond what the connection needs.
+- Provider-specific plug-ins must follow the provider's terms of service and use only official APIs.
+
+### 3.5 What plugged-in hardware can and can't do
+
+| Good fit (jobs) | Not a fit (live, interactive) |
+|---|---|
+| Model training, data processing | Drawing the desktop or windows |
+| 3D rendering (Blender CLI), video encoding | Mouse, keyboard, touch handling |
+| Compiling large projects | Speeding up the phone's own apps |
+| Long notebook runs (remote kernel) | Anything needing a reply within milliseconds |
+
+---
+
+## 4. Safety and privacy (kids first)
+
+- No analytics or tracking in the app.
+- Nothing leaves the phone unless the user explicitly plugs something in.
+- The status bar always shows connected external machines.
+- Parent/teacher mode: PIN, allowed-provider list, on/off switch for all plugged-in hardware.
+- Comply with children's privacy law (COPPA, GDPR-K and local equivalents). Since there's no data collection, this is mostly a matter of design.
+
+---
+
+### 4.1 Key vault protocol
+
+hoodfit talks to the vault over a Unix socket, `/run/androlinux/vault.sock`
+inside Linux, one JSON object per line. Operations: `ping`, `status`, `list`,
+`get`, `set`, `remove`, `pin_check`. Reading a secret needs no PIN (jobs must
+run); changing or deleting one needs the PIN when set, with a 30-second lockout
+after 5 wrong tries. The app checks that the connecting process runs as its own
+user. `hoodfit/hoodfit/devvault.py` implements the same protocol for development,
+and a shared test vector keeps the PIN hash format identical in both.
+
+---
+
+## 5. Distribution
+
+- Direct APK and F-Droid from day one.
+- Google Play is not the first channel:
+  - Termux no longer updates its Play version because of Play policy changes.
+  - Play's Device and Network Abuse policy forbids downloading executable code from outside Play, except in VMs and interpreters; a Linux userland may or may not be judged to fit that exception.
+  - The always-on Linux service uses the `specialUse` foreground service type. Play requires a written declaration and a demo video for it in Play Console.
+- Offline sharing: let one phone or a school PC hand the Linux image to other phones over Wi-Fi or SD card, saving each kid's mobile data.
+
+### 5.1 Platform findings (December 2026)
+
+From testing the app in an Android 9 emulator and reading upstream reports:
+
+| Issue | Effect | What AndroLinux does |
+|---|---|---|
+| 16 KB memory pages (Android 15+ devices; Play requires it for updates from February 2027) | Native libraries must be 16 KB aligned | Bundled proot files are already aligned (checked with `readelf`); our own build links with `-z max-page-size=16384` |
+| proot assertion crash (`IS_IN_SYSENTER`) with its seccomp speed-up, seen on the emulator; a fork hang is reported on an Android 16 device (termux/proot #397) | Linux stops during setup | Setup retries automatically in compatibility mode (`PROOT_NO_SECCOMP=1`); a switch in Settings too |
+| Android's app seccomp filter blocks `readlink` on x86_64 | `realpath` fails, so `apt` can't read its status file | Patched proot emulates it as `readlinkat` (`android/scripts/proot-patches/`, built by `build-proot.sh`). ARM64 has no `readlink` syscall, so phones aren't affected |
+| Interrupted setup (phone off, app killed) | Linux unpacked but base tools missing | Setup counts as done only after first-run finishes, and resumes without re-downloading |
+| Old kernels (Android 9 emulator: Linux 4.4) | Some newer syscalls missing | Works with the fixes above; keep testing on old cheap phones |
+
+Testing commands without the app (`adb shell run-as …`) skips Android's per-app seccomp
+filter. Always confirm a fix inside the app itself.
+
+---
+
+## 6. Roadmap
+
+| Milestone | Deliverable |
+|---|---|
+| **M1: Shell** | App unpacks Debian, opens a terminal through proot, `sudo apt` works |
+| **M2: Desktop** | VNC display, touch-to-mouse, one GUI app running (e.g. Thonny) |
+| **M3: GUI** | Compose launcher, setup wizard, app packs, shared folders |
+| **M4: hoodfit** | `keys`, `add`/`remove`, `status`, `run` over SSH; key vault |
+| **M5: Plug-ins** | Signed apt repository, first community manifests, Hardware screen in the GUI |
+| **M6: Polish** | Native X11, audio, external display, armv7 build, offline image sharing |
+| **M7: Virtual capacity** | Find plugged-in machines and give heavy jobs to them automatically; manage VMs on remote hosts |
+
+### 6.1 Virtual capacity (M7)
+
+The base product is plain Linux for learning and building. Extra capacity comes later, in steps:
+
+1. **Automatic placement for heavy jobs.** `hoodfit run --auto -- <cmd>` picks a machine:
+   a plugged-in GPU for jobs tagged `render` or `train` (Blender, ffmpeg, PyTorch),
+   otherwise the phone. If nothing is reachable it runs locally. Plug-ins report
+   capacity (cores, RAM, GPU, load) through their `check` command.
+2. **Finding services.** Machines on the same Wi-Fi announce themselves over mDNS
+   (`_hoodfit._tcp`). `hoodfit discover` lists them, and the user still confirms
+   with `hoodfit add` before anything is trusted.
+3. **VMs on remote hosts.** A `libvirt` plug-in type drives `virsh` over SSH
+   (`virsh -c qemu+ssh://user@host/system`), so users can create, start and stop VMs
+   on hardware they own or rent, and plug the VM in as a machine.
+
+**Not on the phone:** unrooted Android gives apps no KVM, so a VM inside AndroLinux
+would be pure QEMU emulation: too slow to be useful. Rooted phones with KVM
+(some Pixels with pKVM) may be revisited later.
+
+---
+
+## 7. Open questions
+
+1. Final name of the CLI: `hoodfit`, or something else?
+2. Support 32-bit (armv7) phones from the start, or later?
+3. License: GPL-3.0 for everything, or a permissive license for `hoodfit` and plug-ins?
+4. Who maintains the apt repository's signing key, and how is it rotated?
+5. Governance: how maintainers are chosen and how plug-ins are reviewed.
+6. Batch services with their own APIs (for example a Kaggle plug-in using Kaggle's
+   official API) need a new `connect` type besides `ssh` and `jupyter`.
+
+---
+
+## Prior work to learn from
+
+Termux, proot-distro, UserLAnd, Andronix, Termux:X11, postmarketOS.

@@ -1,0 +1,36 @@
+#!/bin/sh
+# Optional app packs, so the base download stays small.
+#   androlinux-pack list
+#   androlinux-pack install coding|web|notebooks|office|desktop
+set -eu
+export DEBIAN_FRONTEND=noninteractive
+
+pkgs() {
+  case "$1" in
+    coding)    echo "python3-pip python3-venv git build-essential vim" ;;
+    web)       echo "nodejs npm" ;;   # npm brings ~300 small packages: kept out of coding
+    notebooks) echo "python3-venv python3-numpy python3-matplotlib python3-pandas" ;;
+    office)    echo "libreoffice-writer libreoffice-calc libreoffice-impress fonts-dejavu" ;;
+    desktop)   echo "tigervnc-standalone-server dbus-x11 xfce4 xfce4-terminal thonny" ;;
+    *) return 1 ;;
+  esac
+}
+
+case "${1:-}" in
+  list)
+    for p in coding web notebooks office desktop; do printf '%-10s %s\n' "$p" "$(pkgs $p)"; done ;;
+  install)
+    pack="${2:?usage: androlinux-pack install PACK}"
+    list=$(pkgs "$pack") || { echo "unknown pack: $pack (try: androlinux-pack list)" >&2; exit 2; }
+    echo "[androlinux] Installing pack '$pack'..."
+    apt-get install -y --no-install-recommends $list
+    if [ "$pack" = notebooks ]; then
+      # JupyterLab isn't packaged in Debian, so it goes in its own virtual environment.
+      python3 -m venv --system-site-packages /opt/jupyter
+      /opt/jupyter/bin/pip install --no-cache-dir jupyterlab
+      ln -sf /opt/jupyter/bin/jupyter /usr/local/bin/jupyter
+    fi
+    echo "[androlinux] Pack '$pack' installed." ;;
+  *)
+    echo "usage: androlinux-pack list | install PACK" >&2; exit 2 ;;
+esac

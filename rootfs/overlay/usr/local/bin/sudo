@@ -1,0 +1,16 @@
+#!/bin/sh
+# AndroLinux sudo: inside the app you are already root (proot -0), so sudo just
+# runs the command. Common flags are accepted and ignored so tutorials work.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -E|-H|-S|-n|-k|-i|-s|--preserve-env|--preserve-env=*|--login|--shell) shift ;;
+    -u|--user)
+      if [ "$2" != "root" ] && [ -x /usr/bin/sudo ]; then exec /usr/bin/sudo "$@"; fi
+      shift 2 ;;
+    --) shift; break ;;
+    -*) echo "sudo: option $1 ignored in AndroLinux" >&2; shift ;;
+    *) break ;;
+  esac
+done
+if [ $# -eq 0 ]; then exec "${SHELL:-/bin/bash}" -l; fi
+exec "$@"

@@ -1,0 +1,10 @@
+# Example community plug-in: a rented GPU machine reached over SSH.
+# Packaged as: hoodfit-plugin-example-ssh-gpu (installs to /usr/share/hoodfit/plugins/)
+name: example-ssh-gpu
+type: gpu
+connect: ssh
+needs_key: ssh
+description: "Example: rented NVIDIA GPU over SSH, jobs run inside a Python venv"
+check: "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+workdir: androlinux-jobs/{job}
+run: "test -d ~/.hoodfit-venv || python3 -m venv ~/.hoodfit-venv; . ~/.hoodfit-venv/bin/activate && {command}"

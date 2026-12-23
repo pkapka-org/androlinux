@@ -1,0 +1,187 @@
+# AndroLinux
+
+**A real Linux computer, running as an app on an Android phone.**
+
+Many kids don't have a laptop, but many have a phone. AndroLinux turns that phone into a computer: install the app, finish the setup, and you get a full Linux system with a terminal, `sudo apt`, Python, notebooks, an office suite and a browser.
+
+AndroLinux is a **community project**. It is free, open source, works offline, and has no company servers.
+
+---
+
+## The idea in one picture
+
+```
+Android (the outer world)
+└─ AndroLinux app
+   └─ Linux (the world inside): Debian ARM64
+      ├─ Runs everything on the phone, offline
+      └─ hoodfit: plug in extra "virtual hardware" you bring yourself
+           ├─ a rented GPU (over SSH)
+           ├─ a bigger CPU / more RAM (over SSH)
+           ├─ a remote Jupyter notebook kernel
+           └─ remote storage
+```
+
+**It runs everything. Only the scale changes.** The same commands work whether a job runs on the phone or on hardware you plugged in.
+
+---
+
+## Features
+
+- **Full Linux:** Debian ARM64 with `sudo apt install` and the normal Linux tools.
+- **No root needed:** runs as an ordinary Android app (via proot).
+- **Offline first:** after setup, everything works without internet.
+- **Touch-friendly GUI:** a launcher, setup wizard and settings built for phones and kids.
+- **Bring your own hardware (BYOK):** rent or own a GPU or server, plug it in with one command, and unplug it any time.
+- **Community plug-ins:** hardware providers are described by small manifest files, installed with `apt`.
+- **Private by design:** no tracking. Keys and tokens are stored encrypted on the phone.
+
+---
+
+## Quick start
+
+1. Install AndroLinux (APK / F-Droid; Google Play to be decided).
+2. Open it and follow the setup wizard. It downloads the Linux image once (about 300 MB–1 GB depending on the app packs you choose).
+3. Use it like any Linux computer:
+
+```bash
+sudo apt update
+sudo apt install python3-numpy
+python3
+```
+
+### It's just Linux: anything a terminal can run, runs
+
+If it runs in a Linux terminal on ARM64, it runs in AndroLinux. For example:
+
+| Kind | Examples |
+|---|---|
+| Languages | Python, Node.js, Go, Rust, C/C++ (gcc, clang), Java |
+| Editors | nano, vim, neovim, emacs |
+| Dev tools | git, make, cmake, ssh, tmux, Docker clients |
+| Notebooks | JupyterLab, Jupyter Notebook |
+| AI coding agents | Claude Code and other terminal-based tools, using your own account or API key |
+| Desktop apps | LibreOffice, Firefox, Thonny, GIMP (through the GUI) |
+
+```bash
+# Example: Claude Code (bring your own Anthropic account or API key)
+curl -fsSL https://claude.ai/install.sh | bash
+claude
+```
+
+Limits come from the phone, not the system: CPU speed, RAM and storage. When a job needs more, plug in hardware.
+
+### Plugging in extra hardware (optional)
+
+```bash
+# Add a rented GPU machine you can reach over SSH
+sudo hoodfit add gpu --ssh user@gpu.example.net
+
+# Or save a provider token (you'll be prompted, so it stays out of shell history)
+sudo hoodfit keys set my-provider
+
+# Run a job on it: same command, bigger machine
+hoodfit run --on gpu -- python3 train.py
+
+# See what's plugged in
+hoodfit status
+```
+
+See [docs/DESIGN.md](docs/DESIGN.md) for the full design and the `hoodfit` command reference.
+
+---
+
+## What AndroLinux is not
+
+- **Not a cloud service.** The project runs no servers and handles no payments. Users pay their own providers directly.
+- **Not a remote GPU for the desktop.** Plugged-in hardware speeds up *jobs* (training, rendering, compiling, data work). The screen itself always renders on the phone.
+- **Not an Android replacement.** Android stays underneath, and AndroLinux is an app.
+
+---
+
+## Phone requirements (target)
+
+| | Minimum | Recommended |
+|---|---|---|
+| Android | 8.0 | 12 or newer |
+| CPU | ARM64 (armv7 build planned) | Recent Snapdragon / Dimensity / Tensor |
+| RAM | 3 GB | 6 GB or more |
+| Free storage | 4 GB | 16 GB or more |
+| Extras | — | USB-C video out + keyboard/mouse for a desk setup |
+
+---
+
+## Repositories
+
+| Repository | Contents |
+|---|---|
+| `androlinux-app` | Android app: GUI, session manager, display, key vault |
+| `androlinux-rootfs` | Scripts that build the Debian image and app packs |
+| `hoodfit` | The `hoodfit` command-line tool (runs inside Linux) |
+| `hoodfit-plugins` | Community hardware/provider manifests, packaged for `apt` |
+
+---
+
+## Project layout and tests
+
+| Folder | What's in it |
+|---|---|
+| `hoodfit/` | The `hoodfit` command (Python, standard library only), dev key vault, plug-in manifests, tests |
+| `rootfs/` | `build_rootfs.py` (builds the Linux image without root) and `overlay/` (sudo helper, first-run setup, app packs, apt settings) |
+| `android/` | The Android app (Kotlin, Jetpack Compose): setup, Linux session service, key vault bridge, terminal, hardware screen |
+| `docs/` | Design spec |
+
+`./run-tests.sh` runs the Python tests, checks the shell scripts, and runs the Kotlin
+unit tests when an Android SDK is set up.
+
+To build the app (needs Java 17+, the Android SDK and `patchelf`):
+
+```bash
+cd android
+echo "sdk.dir=/path/to/android/sdk" > local.properties
+sh scripts/fetch-proot.sh      # Termux's proot and its libraries, for arm64 and x86_64
+ANDROID_NDK_HOME=/path/to/ndk sh scripts/build-proot.sh x86_64   # patched proot (see below)
+./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+```
+
+`build-proot.sh` compiles proot from source with the fixes in `scripts/proot-patches/`.
+The x86_64 build needs it: Android blocks the `readlink` system call there, which breaks
+`apt` with Termux's prebuilt proot. ARM64 phones work with either.
+
+To test in an emulator, serve the images from your computer and point a debug build at it
+(debug builds allow plain HTTP to `10.0.2.2` only):
+
+```bash
+python3 -m http.server 8000 --bind 127.0.0.1    # in the folder with manifest-<arch>.json
+./gradlew assembleDebug -Pandrolinux.rootfsBaseUrl=http://10.0.2.2:8000/
+```
+
+To build the Linux image:
+
+```bash
+python3 rootfs/build_rootfs.py fetch --out work/base-arm64.tar.xz
+python3 rootfs/build_rootfs.py build --base work/base-arm64.tar.xz --out work
+```
+
+Add `--arch amd64` to both commands for the x86_64 image.
+
+To try the image on an x86 Linux desktop, use Termux's proot (built from
+[source](https://github.com/termux/proot)) with `qemu-aarch64`. Debian's packaged
+proot 5.1 is too old: it doesn't handle the `faccessat2` system call, so `apt install`
+fails with a dpkg access error. `rootfs/run-on-desktop.sh` runs it.
+
+## Contributing
+
+We need:
+- Android (Kotlin) developers
+- GUI and UX designers, especially for young users
+- Linux packagers (rootfs, apt repository)
+- Plug-in authors for GPU, compute and storage providers
+- Testers with **cheap and old phones**
+- Translators
+
+Open an issue or a pull request. Please read [docs/DESIGN.md](docs/DESIGN.md) first.
+
+## License
+
+GPL-3.0 (to be confirmed by the maintainers). proot is GPL-2.0, and any changes to it must be published.
