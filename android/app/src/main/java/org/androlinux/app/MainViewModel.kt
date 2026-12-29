@@ -18,7 +18,7 @@ import org.androlinux.app.linux.ProotCommand
 import org.androlinux.app.linux.RootfsInstaller
 import java.io.File
 
-enum class Screen { Setup, Home, Terminal, Hardware, Settings }
+enum class Screen { Setup, Home, Terminal, Desktop, Hardware, Settings }
 
 @Serializable
 data class HardwareRow(val name: String, val type: String, val where: String, val state: String)

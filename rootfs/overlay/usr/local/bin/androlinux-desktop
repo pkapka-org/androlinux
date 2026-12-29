@@ -1,0 +1,85 @@
+#!/bin/sh
+# The AndroLinux desktop: an X server (TigerVNC's Xvnc) with Xfce, shown by the app.
+#
+#   androlinux-desktop start [WIDTHxHEIGHT] [DPI]   start it and return
+#   androlinux-desktop run   [WIDTHxHEIGHT] [DPI]   start it and stay until it ends (the app uses this)
+#   androlinux-desktop stop | status
+#
+# The app connects through a Unix socket in /run/androlinux that only this app's own
+# Android user can open; there is no network port, so other phone apps can't see it.
+set -eu
+SOCK=/run/androlinux/vnc.sock
+LOG=/tmp/androlinux-desktop.log
+CONF=/etc/androlinux/input.conf
+
+setting() {  # setting KEY DEFAULT: read a value from the input settings file
+  v=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\([^#[:space:]]*\).*/\1/p" "$CONF" 2>/dev/null | tail -1)
+  echo "${v:-$2}"
+}
+
+running() { [ -S "$SOCK" ] && pgrep -x Xvnc >/dev/null 2>&1; }
+
+case "${1:-status}" in
+  start|run)
+    if ! command -v Xvnc >/dev/null || ! command -v startxfce4 >/dev/null; then
+      echo "The desktop isn't installed yet. Install it with: androlinux-pack install desktop" >&2
+      exit 3
+    fi
+    if running; then
+      echo "desktop already running"
+      [ "$1" = run ] && while running; do sleep 2; done
+      exit 0
+    fi
+    size=${2:-}
+    [ -n "$size" ] || { s=$(setting desktop.size auto); [ "$s" = auto ] && size=1066x600 || size=$s; }
+    dpi=${3:-$(setting desktop.dpi 96)}
+    export HOME="${HOME:-/root}" XDG_RUNTIME_DIR=/tmp/runtime-root
+    mkdir -p /run/androlinux /tmp/.X11-unix "$XDG_RUNTIME_DIR"
+    chmod 700 "$XDG_RUNTIME_DIR"
+    rm -f "$SOCK" "$XDG_RUNTIME_DIR/bus"
+    [ -s /etc/machine-id ] || dbus-uuidgen > /etc/machine-id
+    /usr/local/lib/androlinux/desktop-firstrun.sh
+    # Who can open windows: only programs holding the cookie in ~/.Xauthority. That matters
+    # because X also listens on an "abstract" socket, which every Android app can reach.
+    # Another app may already use a display number (Termux:X11 uses :0), so take the first
+    # free one from 1 to 9; it is saved in /run/androlinux/display for terminals.
+    export XAUTHORITY="$HOME/.Xauthority"
+    rm -f "$XAUTHORITY"; touch "$XAUTHORITY"; chmod 600 "$XAUTHORITY"
+    cookie=$(mcookie)
+    DISPLAY_NUM=""
+    for n in 1 2 3 4 5 6 7 8 9; do
+      rm -f "/tmp/.X$n-lock" "/tmp/.X11-unix/X$n" "$SOCK"
+      xauth -q add ":$n" MIT-MAGIC-COOKIE-1 "$cookie"
+      Xvnc ":$n" -geometry "$size" -depth 24 -dpi "$dpi" -auth "$XAUTHORITY" \
+        -rfbunixpath "$SOCK" -rfbunixmode 0600 -rfbport -1 \
+        -SecurityTypes None -AlwaysShared -AcceptSetDesktopSize=0 \
+        -nolisten tcp >"$LOG" 2>&1 &
+      pid=$!
+      i=0
+      while [ ! -S "$SOCK" ] && kill -0 $pid 2>/dev/null && [ $i -lt 100 ]; do i=$((i + 1)); sleep 0.2; done
+      if [ -S "$SOCK" ] && kill -0 $pid 2>/dev/null; then DISPLAY_NUM=$n; break; fi
+      kill $pid 2>/dev/null || true
+    done
+    [ -n "$DISPLAY_NUM" ] || { echo "the X server didn't start; see $LOG" >&2; tail -5 "$LOG" >&2; exit 1; }
+    echo ":$DISPLAY_NUM" > /run/androlinux/display
+    echo "$size" > /run/androlinux/desktop-size
+    export DISPLAY=":$DISPLAY_NUM"
+    # Session bus on a file socket in a private folder (dbus-launch would use an abstract one).
+    DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+    export DBUS_SESSION_BUS_ADDRESS
+    dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork --nopidfile >>"$LOG" 2>&1
+    nohup startxfce4 >>"$LOG" 2>&1 </dev/null &
+    echo "desktop started ($size, $dpi dpi) on :$DISPLAY_NUM"
+    [ "$1" = run ] && wait "$pid"
+    ;;
+  stop)
+    pkill -x xfce4-session 2>/dev/null || true
+    pkill -x Xvnc 2>/dev/null || true
+    pkill -f "dbus-daemon --session --address=unix:path=/tmp/runtime-root/bus" 2>/dev/null || true
+    rm -f "$SOCK" /run/androlinux/display /run/androlinux/desktop-size
+    echo "desktop stopped" ;;
+  status)
+    if running; then echo "running"; else echo "stopped"; exit 1; fi ;;
+  *)
+    echo "usage: androlinux-desktop start|run [WIDTHxHEIGHT] [DPI] | stop | status" >&2; exit 2 ;;
+esac

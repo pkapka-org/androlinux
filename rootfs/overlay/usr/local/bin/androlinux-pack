@@ -11,7 +11,7 @@ pkgs() {
     web)       echo "nodejs npm" ;;   # npm brings ~300 small packages: kept out of coding
     notebooks) echo "python3-venv python3-numpy python3-matplotlib python3-pandas" ;;
     office)    echo "libreoffice-writer libreoffice-calc libreoffice-impress fonts-dejavu" ;;
-    desktop)   echo "tigervnc-standalone-server dbus-x11 xfce4 xfce4-terminal thonny" ;;
+    desktop)   echo "tigervnc-standalone-server dbus-x11 xauth xfce4 xfce4-terminal mousepad thonny" ;;
     *) return 1 ;;
   esac
 }

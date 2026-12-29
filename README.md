@@ -32,6 +32,9 @@ Android (the outer world)
 - **No root needed:** runs as an ordinary Android app (via proot).
 - **Offline first:** after setup, everything works without internet.
 - **Touch-friendly GUI:** a launcher, setup wizard and settings built for phones and kids.
+- **A real desktop:** Xfce with a Debian-style dock and your Desktop folder as icons, sized like
+  the smallest tablet. Touch is the mouse, haptics tell left and right clicks apart, and a
+  see-through keyboard lets you see the screen while you type.
 - **Bring your own hardware (BYOK):** rent or own a GPU or server, plug it in with one command, and unplug it any time.
 - **Community plug-ins:** hardware providers are described by small manifest files, installed with `apt`.
 - **Private by design:** no tracking. Keys and tokens are stored encrypted on the phone.
@@ -86,6 +89,40 @@ hoodfit run --on gpu -- python3 train.py
 # See what's plugged in
 hoodfit status
 ```
+
+### The desktop: touch, haptics and keyboard, set from the terminal
+
+Tap **Desktop** in the app (the first time, it offers to install it). Out of the box:
+
+| Touch | Does | Buzz |
+|---|---|---|
+| tap | left click | tick |
+| quick swipe right | right click | double |
+| quick swipe left | left click | tick |
+| long press, then move | hold the left button and drag | heavy |
+| two-finger tap | right click | double |
+| two-finger drag / pinch | scroll / zoom the screen | |
+| quick swipe up (or the ⌨ button) | see-through keyboard | click |
+| three-finger tap | applications menu (`alt+f1`) | click |
+
+Every gesture, buzz and keyboard setting is one line in `/etc/androlinux/input.conf`,
+changed from the terminal the same way as hardware:
+
+```bash
+hoodfit input help                                   # every setting and choice
+sudo hoodfit input set gesture.swipe-right middle-click
+sudo hoodfit input set gesture.swipe-down key:ctrl+alt+t
+sudo hoodfit input set gesture.three-finger-tap run:thonny
+sudo hoodfit input set haptic.right-click heavy
+sudo hoodfit input set keyboard.opacity 0.3          # more see-through
+sudo hoodfit input set mouse.mode direct             # pointer under your finger
+hoodfit input export > my-touch.conf                 # share yours
+sudo hoodfit input import my-touch.conf
+```
+
+The app picks up changes within a couple of seconds. From a terminal you can also run
+`androlinux-desktop start|stop|status`, and programs started in the app's terminal open
+their windows on the desktop.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the full design and the `hoodfit` command reference.
 

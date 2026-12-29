@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import __version__, plugins, sync
+from . import __version__, input as inputconf, plugins, sync
 from .config import HoodfitError, Registry
 from .transport import SSH, Unreachable, generate_keypair, key_file
 from .vault import Vault, VaultError
@@ -324,6 +324,68 @@ def cmd_plugins(a) -> int:
 
 # ---------- argument parsing ----------
 
+# ---------- input (touch, gestures, haptics, keyboard) ----------
+
+def cmd_input_show(a) -> int:
+    values = dict(inputconf.DEFAULTS) if a.defaults else inputconf.load()
+    for key, value in values.items():
+        mark = "" if a.defaults or value == inputconf.DEFAULTS[key] else "   (changed)"
+        print(f"{key:<26} {value}{mark}")
+    return 0
+
+
+def cmd_input_set(a) -> int:
+    value = " ".join(a.value).strip()
+    problem = inputconf.check(a.key, value)
+    if problem:
+        raise HoodfitError(problem)
+    values = inputconf.load()
+    values[a.key] = value
+    inputconf.save(values)
+    say(f"{a.key} = {value}")
+    return 0
+
+
+def cmd_input_reset(a) -> int:
+    values = inputconf.load()
+    if a.key:
+        if a.key not in inputconf.DEFAULTS:
+            raise HoodfitError(f"unknown setting '{a.key}' (see: hoodfit input help)")
+        values[a.key] = inputconf.DEFAULTS[a.key]
+    else:
+        values = dict(inputconf.DEFAULTS)
+    inputconf.save(values)
+    say(f"{a.key or 'all settings'} back to default")
+    return 0
+
+
+def cmd_input_export(a) -> int:
+    text = inputconf.render(inputconf.load())
+    if a.file:
+        Path(a.file).write_text(text)
+        say(f"saved to {a.file}")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def cmd_input_import(a) -> int:
+    src = Path(a.file)
+    if not src.is_file():
+        raise HoodfitError(f"no such file: {src}")
+    incoming = inputconf.parse(src.read_text(), str(src))   # every line checked before anything is saved
+    values = inputconf.load()
+    values.update(incoming)
+    inputconf.save(values)
+    say(f"imported {len(incoming)} setting(s) from {src}")
+    return 0
+
+
+def cmd_input_help(a) -> int:
+    sys.stdout.write(inputconf.help_text())
+    return 0
+
+
 def rewrite_keys_shortcut(argv: list[str]) -> list[str]:
     """Accept `hoodfit --keys "TOKEN" [--provider NAME]`, `--keys=TOKEN` and `-keys = TOKEN`."""
     for i, arg in enumerate(argv):
@@ -412,6 +474,26 @@ def build_parser() -> argparse.ArgumentParser:
     sy.set_defaults(fn=cmd_sync)
 
     sub.add_parser("plugins", help="list installed plug-ins").set_defaults(fn=cmd_plugins)
+
+    inp = sub.add_parser("input", help="touch, gestures, haptics and keyboard for the desktop")
+    ins = inp.add_subparsers(dest="input_cmd", required=True)
+    sh_ = ins.add_parser("show", help="show current settings")
+    sh_.add_argument("--defaults", action="store_true", help="show the built-in defaults instead")
+    sh_.set_defaults(fn=cmd_input_show)
+    se = ins.add_parser("set", help="change a setting, e.g. set gesture.swipe-right right-click")
+    se.add_argument("key")
+    se.add_argument("value", nargs=argparse.REMAINDER)
+    se.set_defaults(fn=cmd_input_set)
+    rs = ins.add_parser("reset", help="put one setting, or all, back to default")
+    rs.add_argument("key", nargs="?")
+    rs.set_defaults(fn=cmd_input_reset)
+    ex = ins.add_parser("export", help="print the settings file, to share it")
+    ex.add_argument("file", nargs="?")
+    ex.set_defaults(fn=cmd_input_export)
+    im = ins.add_parser("import", help="load settings someone shared")
+    im.add_argument("file")
+    im.set_defaults(fn=cmd_input_import)
+    ins.add_parser("help", help="list every setting and choice").set_defaults(fn=cmd_input_help)
     return p
 
 

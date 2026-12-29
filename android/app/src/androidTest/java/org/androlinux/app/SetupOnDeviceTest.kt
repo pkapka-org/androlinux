@@ -12,7 +12,10 @@ import org.androlinux.app.linux.ProotCommand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.FixMethodOrder
 import org.junit.Test
+import org.junit.runners.MethodSorters
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -24,12 +27,17 @@ import java.util.concurrent.TimeUnit
  * The test runs inside the app's own process, so Linux runs under the same Android
  * restrictions (seccomp filter, SELinux) as for real users.
  *
+ * Then the desktop: installs the desktop pack, switches the mouse to direct mode from the
+ * terminal (sudo hoodfit input set ...), opens an app from the dock with a tap, and types a
+ * command into it on the see-through keyboard.
+ *
  * Instrumentation arguments:
  *   rootfsFile  path readable by the shell (e.g. /data/local/tmp/rootfs.tar.xz) holding the
  *               image; if absent, the image is downloaded from the app's release address.
  *   network     "false" to skip the apt install check (offline devices).
  */
 @RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class SetupOnDeviceTest {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -39,7 +47,7 @@ class SetupOnDeviceTest {
     private val pkg = "org.androlinux.app"
 
     @Test(timeout = 50 * 60 * 1000L)
-    fun setupThenLinuxWorks() {
+    fun a_setupThenLinuxWorks() {
         log("device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ABIs ${Build.SUPPORTED_ABIS.joinToString()}")
         allowWithoutDialogs()
         putImageInPlace()
@@ -77,6 +85,88 @@ class SetupOnDeviceTest {
         screenshot("03-terminal")
     }
 
+    @Test(timeout = 60 * 60 * 1000L)
+    fun b_desktopWorks() {
+        assumeTrue("setup didn't finish", app.installer.isSetUp)
+        assumeTrue("desktop test needs the network", args.getString("network") != "false")
+        allowWithoutDialogs()
+        val install = linux("androlinux-pack install desktop >/tmp/desktop-install.log 2>&1; echo rc=\$?; tail -3 /tmp/desktop-install.log")
+        assertTrue("desktop pack didn't install:\n$install", install.contains("rc=0"))
+        // Settings are changed from the terminal, the same way people do it.
+        assertTrue(linux("sudo hoodfit input set mouse.mode direct; hoodfit input show | grep mouse.mode").contains("direct"))
+
+        instrumentation.targetContext.startActivity(
+            instrumentation.targetContext.packageManager.getLaunchIntentForPackage(pkg)!!
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        )
+        assertNotNull(waitText("Desktop", 60))
+        device.findObject(By.text("Desktop")).click()
+
+        // Wait for Xfce (panel and desktop icons) to be up, then give it time to draw.
+        val end = System.currentTimeMillis() + 5 * 60_000
+        var up = ""
+        while (System.currentTimeMillis() < end) {
+            up = linux("cat /run/androlinux/display 2>/dev/null; pgrep -x xfce4-panel >/dev/null && echo panel; pgrep -x xfdesktop >/dev/null && echo icons")
+            if (up.contains("panel") && up.contains("icons")) break
+            device.findObject(By.text("Wait"))?.click()
+            Thread.sleep(5_000)
+        }
+        assertTrue("desktop didn't start: $up", up.contains("panel") && up.contains("icons"))
+        Thread.sleep(15_000)
+        screenshot("04-desktop")
+
+        // Tap the dock's Terminal launcher (desktop pixel 155, 577: bottom-left, after "Applications").
+        val (x, y) = screenPoint(155f, 577f)
+        log("tapping dock terminal at $x,$y")
+        device.click(x, y)
+        var term = ""
+        for (i in 1..20) {
+            term = linux("pgrep -x xfce4-terminal || true")
+            if (term.isNotBlank()) break
+            Thread.sleep(2_000)
+        }
+        assertTrue("tapping the dock didn't open the terminal", term.isNotBlank())
+        Thread.sleep(6_000)
+        screenshot("05-terminal-window")
+
+        // Show the see-through keyboard and type a command into the terminal window.
+        device.findObject(By.desc("Keyboard")).click()
+        assertNotNull("keyboard not shown", device.wait(Until.findObject(By.text("Enter")), 10_000))
+        screenshot("06-keyboard")
+        for (key in listOf("t", "o", "u", "c", "h", "space", "k", "b", "o", "k", "Enter")) {
+            device.findObject(By.text(key)).click()
+            Thread.sleep(250)
+        }
+        var typed = ""
+        for (i in 1..10) {
+            typed = linux("test -f /root/kbok && echo typed-ok || true")
+            if (typed.contains("typed-ok")) break
+            Thread.sleep(1_000)
+        }
+        screenshot("07-typed")
+        assertTrue("keyboard typing didn't reach Linux", typed.contains("typed-ok"))
+
+        // Swipe right = right click (the desktop menu). Checked by eye in the screenshot.
+        device.findObject(By.text("⌄"))?.click()
+        val (mx, my) = screenPoint(900f, 300f)
+        device.swipe(mx, my, mx + 250, my, 8)
+        Thread.sleep(3_000)
+        screenshot("08-swipe-right-menu")
+        linux("sudo hoodfit input reset mouse.mode")
+    }
+
+    /** Screen point showing desktop pixel (dx, dy): the desktop is fitted and centred, landscape. */
+    private fun screenPoint(dx: Float, dy: Float): Pair<Int, Int> {
+        val w = maxOf(device.displayWidth, device.displayHeight).toFloat()
+        val h = minOf(device.displayWidth, device.displayHeight).toFloat()
+        val desk = Regex("""(\d+)x(\d+)""").find(linux("cat /run/androlinux/desktop-size"))
+        val dw = desk?.groupValues?.get(1)?.toFloat() ?: 1332f
+        val dh = desk?.groupValues?.get(2)?.toFloat() ?: 600f
+        val scale = minOf(w / dw, h / dh)
+        val ox = (w - dw * scale) / 2; val oy = (h - dh * scale) / 2
+        return (ox + dx * scale).toInt() to (oy + dy * scale).toInt()
+    }
+
     /** Run [script] in Linux with the app's own proot command; returns combined output. */
     private fun linux(script: String): String {
         val spec = ProotCommand.build(app.paths, listOf("/bin/sh", "-c", script))
@@ -86,7 +176,7 @@ class SetupOnDeviceTest {
             .directory(app.paths.rootfs)
             .start()
         val out = p.inputStream.bufferedReader().readText()
-        assertTrue("timed out: $script", p.waitFor(20, TimeUnit.MINUTES))
+        assertTrue("timed out: $script", p.waitFor(30, TimeUnit.MINUTES))
         log("$ $script\n$out")
         return out
     }

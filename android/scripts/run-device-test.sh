@@ -33,7 +33,7 @@ grep "AndroLinuxTest" "$OUT/logcat.txt" > "$OUT/test-log.txt" || true
 $ADB pull "/sdcard/Android/data/$PKG/files/screenshots" "$OUT/" >/dev/null 2>&1 || true
 $ADB shell rm -f /data/local/tmp/rootfs.tar.xz || true
 
-if grep -q "OK (1 test)" "$OUT/instrument.txt"; then
+if grep -q "^OK (" "$OUT/instrument.txt"; then
   echo "DEVICE TEST PASSED"
 else
   echo "DEVICE TEST FAILED (see $OUT/)" >&2

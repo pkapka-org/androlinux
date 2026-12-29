@@ -55,6 +55,7 @@ class LinuxSessionService : Service() {
     }
 
     override fun onDestroy() {
+        stopDesktop()
         app.vaultServer.stop()
         wakeLock?.takeIf { it.isHeld }?.release()
         super.onDestroy()
@@ -67,6 +68,55 @@ class LinuxSessionService : Service() {
             .redirectErrorStream(true)
             .directory(app.paths.rootfs)
             .start()
+
+    // ---- the desktop (androlinux-desktop inside Linux) ----
+
+    @Volatile private var desktop: Process? = null
+    private val desktopLog = ArrayDeque<String>()
+
+    /** The desktop's private VNC socket, as Android sees it. */
+    val desktopSocket: File get() = File(app.paths.rootfs, "run/androlinux/vnc.sock")
+
+    /** The desktop process, if it is still running. */
+    val desktopProcess: Process? get() = desktop?.takeIf { it.isAlive }
+
+    /** Last lines the desktop printed (for error messages). */
+    fun desktopOutput(): String = synchronized(desktopLog) { desktopLog.joinToString("\n") }
+
+    /** Start the desktop at this size, unless it is already running. It keeps running when the screen is left. */
+    fun startDesktop(width: Int, height: Int, dpi: Int): Process {
+        desktopProcess?.let { return it }
+        synchronized(desktopLog) { desktopLog.clear() }
+        val p = startLinuxProcess(
+            ProotCommand.build(app.paths, listOf("/bin/sh", "/usr/local/bin/androlinux-desktop", "run", "${width}x$height", "$dpi"))
+        )
+        desktop = p
+        drain(p, desktopLog)
+        return p
+    }
+
+    fun stopDesktop() {
+        val p = desktop ?: return
+        desktop = null
+        runCatching {
+            startLinuxProcess(ProotCommand.build(app.paths, listOf("/bin/sh", "/usr/local/bin/androlinux-desktop", "stop")))
+                .apply { inputStream.readBytes(); waitFor(20, TimeUnit.SECONDS) }
+        }
+        p.destroy()
+    }
+
+    /** Start a program in Linux for a run: gesture (a login shell, so it finds the desktop). */
+    fun runInLinux(command: String) {
+        runCatching { drain(startLinuxProcess(ProotCommand.build(app.paths, listOf("/bin/sh", "-lc", command))), null) }
+    }
+
+    private fun drain(p: Process, keep: ArrayDeque<String>?) = Thread({
+        runCatching {
+            p.inputStream.bufferedReader().forEachLine { line ->
+                if (keep != null) synchronized(keep) { keep.addLast(line); while (keep.size > 40) keep.removeFirst() }
+            }
+        }
+    }, "linux-output").apply { isDaemon = true; start() }
 
     /** Put the phone's current DNS servers into Linux's /etc/resolv.conf. */
     fun writeResolvConf() {

@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.androlinux.app.linux.LinuxSessionService
 import org.androlinux.app.linux.ProotCommand
+import org.androlinux.app.desktop.DesktopScreen
 import org.androlinux.app.ui.TerminalScreen
 
 class MainActivity : ComponentActivity() {
@@ -110,6 +111,7 @@ private fun App(vm: MainViewModel, app: AndroLinuxApp) {
         Screen.Terminal -> TerminalScreen(ProotCommand.shell(app.paths), app.paths.rootfs.absolutePath) {
             vm.screen = Screen.Home
         }
+        Screen.Desktop -> DesktopScreen(app, vm.service) { vm.screen = Screen.Home }
         Screen.Hardware -> HardwareScreen(vm)
         Screen.Settings -> SettingsScreen(vm)
     }
@@ -188,7 +190,7 @@ private fun HomeScreen(vm: MainViewModel) {
     val tiles = listOf(
         Tile("Terminal", Icons.Filled.Terminal, Screen.Terminal),
         Tile("Hardware", Icons.Filled.Memory, Screen.Hardware),
-        Tile("Desktop", Icons.Filled.Computer, null, "coming next"),
+        Tile("Desktop", Icons.Filled.Computer, Screen.Desktop),
         Tile("Settings", Icons.Filled.Settings, Screen.Settings),
     )
     Scaffold { pad ->

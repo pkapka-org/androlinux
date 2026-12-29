@@ -59,7 +59,7 @@ Status: draft for community review.
 - **Staying alive:** a foreground service with a persistent notification. The setup wizard asks to ignore battery optimization and shows phone-maker-specific instructions (Xiaomi, Oppo, Vivo, Samsung) for allowing the app to keep running.
 - **Phantom process killer (Android 12+):** Android may kill an app's child processes when there are more than 32 of them or they use a lot of CPU (users see "signal 9"). On Android 14+ the fix is a switch in Developer options ("Disable child process restrictions"); on Android 12–13 it takes an adb command. The setup wizard must explain this, and the app should detect when Linux processes get killed.
 - **Processors:** `arm64-v8a` for phones; `x86_64` for emulators and Intel/AMD Chromebooks. The app picks `manifest-<arch>.json` for its processor.
-- **Display:** VNC first (simple); a native X11 server drawing to an Android Surface later (faster).
+- **Display:** VNC first (simple); a native X11 server drawing to an Android Surface later (faster). See §2.4.
 - **External screen:** with USB-C video out, show the desktop on a monitor and use the phone as touchpad and keyboard.
 
 ### 2.3 GUI
@@ -71,6 +71,59 @@ The GUI is the project's own work and the main thing that makes AndroLinux usabl
 - Built-in terminal, always one tap away.
 - **Hardware** screen: the GUI front end for `hoodfit` (add, test, remove, status).
 - A status badge showing where things run: "This phone" or "Plugged in: <name>".
+
+
+### 2.4 Desktop (built, December 2026)
+
+**Inside Linux** (`androlinux-pack install desktop`, about 400 MB):
+- `androlinux-desktop start|run|stop|status` starts TigerVNC's `Xvnc` with Xfce. The app runs
+  `androlinux-desktop run WIDTHxHEIGHT DPI` and keeps it going while you use other screens.
+- **Size:** `desktop.size = auto` means 600 pixels tall, because Android counts a screen as a
+  tablet from 600dp on its shortest side ("the smallest tablet"), and as wide as the phone's
+  screen shape in landscape (1332x600 on a 20:9 phone). Pinch zooms in.
+- **Layout** (first start, `desktop-firstrun.sh`): one dock at the bottom, Debian style (menu,
+  Terminal, Files, Thonny, Mousepad, open windows, clock); the Desktop folder shown as icons
+  together with Home and the file system; no screen lock or blanking.
+
+**Keeping it private:** Android shares two things between all apps: the network loopback and
+Linux's "abstract" Unix sockets. So:
+- VNC listens only on a Unix socket file in the app's private storage (`-rfbunixpath`, mode
+  0600, `-rfbport -1`): no TCP port at all.
+- X itself needs an abstract socket, so X uses a cookie (`~/.Xauthority`); other apps reach the
+  socket but can't open windows or read keys. Another app may already use a display number
+  (Termux:X11 uses `:0`), so the first free one from `:1` is used and saved in
+  `/run/androlinux/display`; terminals pick it up from `/etc/profile.d/androlinux.sh`.
+- The D-Bus session bus uses a socket file (`unix:path=`), not `dbus-launch`'s abstract one.
+
+Found by running it (the first try connected to a different X server through the shared
+abstract socket and was refused).
+
+**In the app:** a small VNC client (`RfbClient.kt`: RFB 3.8, no password, Raw and CopyRect,
+desktop resize, bell, clipboard to Android), the gesture engine (`GestureEngine.kt`), the
+see-through keyboard (`DesktopKeyboard.kt`: Esc, Tab, Ctrl, Alt, Super, arrows, symbols, key
+repeat, caps lock by double-tapping Shift) and haptics (`Haptics.kt`: Android's predefined tick,
+click, double click and heavy click).
+
+**Touch, haptics and keyboard settings** live in `/etc/androlinux/input.conf`, edited with
+`sudo hoodfit input set KEY VALUE` (see the README). The app re-reads the file when it changes
+and skips bad lines (a typo must never leave a child without a mouse). `hoodfit input` and
+`InputConfig.kt` check the same rules; the tests in both read the file shipped in the image.
+
+| Setting | Values |
+|---|---|
+| `gesture.<tap, double-tap, long-press, swipe-left/right/up/down, two-finger-tap, three-finger-tap>` | `left-click`, `right-click`, `middle-click`, `double-click`, `drag`, `keyboard`, `none`, `key:COMBO`, `run:COMMAND` |
+| `haptic.<left-click, right-click, middle-click, double-click, drag, key, keyboard, shortcut, bell>` | `none`, `tick`, `click`, `double`, `heavy` |
+| `mouse.mode`, `mouse.speed` | `touchpad` or `direct`; 0.5–4 |
+| `keyboard.opacity`, `keyboard.height` | 0.1–1; 0.25–0.6 of the screen |
+| `desktop.size`, `desktop.dpi` | `auto` or `WIDTHxHEIGHT`; 72–240 |
+
+A swipe is a quick flick (under 0.3 s, at least 48dp); slower movement moves the pointer. In
+touchpad mode the flick moves the pointer on its way, so the pointer goes back to where the
+flick began before clicking.
+
+**Next:** typing other languages through the phone's own keyboard (keysyms already cover
+Unicode), sending the Android clipboard to Linux, faster picture encoding (ZRLE) if Raw is too
+slow on low-end phones, and a native X server later (M6).
 
 ---
 
@@ -219,7 +272,7 @@ filter. Always confirm a fix inside the app itself.
 | Milestone | Deliverable |
 |---|---|
 | **M1: Shell** | App unpacks Debian, opens a terminal through proot, `sudo apt` works |
-| **M2: Desktop** | VNC display, touch-to-mouse, one GUI app running (e.g. Thonny) |
+| **M2: Desktop** | VNC display, touch-to-mouse, one GUI app running (e.g. Thonny). **Built** (§2.4): Xfce, gestures, haptics, see-through keyboard, `hoodfit input` |
 | **M3: GUI** | Compose launcher, setup wizard, app packs, shared folders |
 | **M4: hoodfit** | `keys`, `add`/`remove`, `status`, `run` over SSH; key vault |
 | **M5: Plug-ins** | Signed apt repository, first community manifests, Hardware screen in the GUI |

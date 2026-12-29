@@ -29,7 +29,8 @@ jobs:
           (cd hoodfit && python3 -m unittest discover -s tests -v)
           python3 -m unittest discover -s rootfs/tests -v
           for f in rootfs/overlay/usr/local/bin/sudo rootfs/overlay/usr/local/bin/androlinux-pack \
-                   rootfs/overlay/usr/local/lib/androlinux/firstrun.sh android/scripts/*.sh; do sh -n "$f"; done
+                   rootfs/overlay/usr/local/bin/androlinux-desktop rootfs/overlay/usr/local/lib/androlinux/*.sh \
+                   rootfs/overlay/etc/profile.d/androlinux.sh android/scripts/*.sh; do sh -n "$f"; done
       - name: Kotlin unit tests
         working-directory: android
         run: ./gradlew --no-daemon testDebugUnitTest
