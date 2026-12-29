@@ -284,6 +284,7 @@ filter. Always confirm a fix inside the app itself.
 | **M4: hoodfit** | `keys`, `add`/`remove`, `status`, `run` over SSH; key vault |
 | **M5: Plug-ins** | Signed apt repository, first community manifests, Hardware screen in the GUI |
 | **M6: Polish** | Native X11, audio, external display, armv7 build, offline image sharing |
+| **App Center** (proposal, 0.3) | Install apps from official sources with one tap (§6.2) |
 | **M7: Virtual capacity** | Find plugged-in machines and give heavy jobs to them automatically; manage VMs on remote hosts |
 
 ### 6.1 Virtual capacity (M7)
@@ -304,6 +305,64 @@ The base product is plain Linux for learning and building. Extra capacity comes 
 **Not on the phone:** unrooted Android gives apps no KVM, so a VM inside AndroLinux
 would be pure QEMU emulation: too slow to be useful. Rooted phones with KVM
 (some Pixels with pKVM) may be revisited later.
+
+
+### 6.2 App Center (proposal for 0.3)
+
+An app store inside AndroLinux for people used to Windows or phones: pick an app, press
+**Install**, and it appears on the desktop and in the dock. It hosts no software. Each entry
+only says where the app's *official* download is and how to install it, and the install runs
+the same commands a Linux user would type (`apt`, `curl`, `pip`), just automatically.
+
+**Catalog:** a community Git repository of small recipe files, reviewed like plug-ins:
+
+```yaml
+name: VS Code
+id: vscode
+category: Coding
+summary: Code editor from Microsoft
+homepage: https://code.visualstudio.com
+arch: [arm64, amd64]
+size_mb: 350
+install:
+  type: apt-repo                     # the vendor's own signed apt repository
+  key: https://packages.microsoft.com/keys/microsoft.asc
+  key_fingerprint: BC528686B50D79E339D3721CEB3E94ADBE1229CF
+  source: "deb https://packages.microsoft.com/repos/code stable main"
+  packages: [code]
+launch: code --no-sandbox
+```
+
+**Install types, safest first:**
+
+| Type | Example | How it's checked |
+|---|---|---|
+| `apt` | Thonny, GIMP, LibreOffice | Debian's own signatures |
+| `apt-repo` | VS Code, Firefox (Mozilla's repository) | vendor's key, pinned by fingerprint in the recipe |
+| `download` | a vendor's `.tar.gz` or `.deb` | official HTTPS link plus pinned SHA-256; a new version means a reviewed update to the recipe |
+| `pip` / `npm` | Jupyter, a Python library | the package index, version pinned |
+| `script` | a vendor's official `install.sh` | only with a pinned SHA-256, and reviewers read the script |
+
+**Commands** (the GUI is a front end to them, like the Hardware screen is for hoodfit):
+
+```bash
+androlinux-apps search editor
+androlinux-apps info vscode          # what it will download, from where, and how big
+sudo androlinux-apps install vscode  # installs, adds a Desktop icon and a dock launcher
+sudo androlinux-apps remove vscode
+androlinux-apps list --installed
+```
+
+**For kids and schools:** a parent/teacher PIN can limit the App Center to an approved list
+(or to apps tagged `kids`); every app shows its size and whether it needs Wi-Fi; downloads
+are cached so one phone or a school PC can share them over Wi-Fi or SD card instead of each
+phone downloading the same thing.
+
+**What can't be listed** (it doesn't work inside proot, which has no systemd, FUSE or
+sandboxing namespaces): Snap, Flatpak and AppImage packages, and apps that are x86-only
+(unless they run under Box64 later). Electron apps need `--no-sandbox`, which the recipe's
+`launch` line adds. The catalog's CI should install every recipe in an emulator and mark which
+ones work on a phone.
 
 ---
 
