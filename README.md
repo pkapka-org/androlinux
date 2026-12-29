@@ -247,4 +247,11 @@ Open an issue or a pull request. Please read [docs/DESIGN.md](docs/DESIGN.md) fi
 
 ## License
 
-GPL-3.0 (to be confirmed by the maintainers). proot is GPL-2.0, and any changes to it must be published.
+AndroLinux is free software under the [GNU General Public License v3.0](LICENSE): anyone may
+use, study, share and change it, and changed versions they share must stay under the same
+license with their source available.
+
+Parts made by others keep their own licenses: proot (GPL-2.0 or later; our patch in
+`android/scripts/proot-patches/` is under the same terms), Termux's terminal libraries
+(Apache-2.0) and the Debian packages in the Linux image (each package's own license, listed in
+`/usr/share/doc/<package>/copyright`).

@@ -311,7 +311,8 @@ would be pure QEMU emulation: too slow to be useful. Rooted phones with KVM
 
 1. Final name of the CLI: `hoodfit`, or something else?
 2. Support 32-bit (armv7) phones from the start, or later?
-3. License: GPL-3.0 for everything, or a permissive license for `hoodfit` and plug-ins?
+3. ~~License~~: decided, GPL-3.0 for the whole repository (December 2026). Plug-in manifests
+   in other repositories may choose their own license.
 4. Who maintains the apt repository's signing key, and how is it rotated?
 5. Governance: how maintainers are chosen and how plug-ins are reviewed.
 6. Batch services with their own APIs (for example a Kaggle plug-in using Kaggle's
