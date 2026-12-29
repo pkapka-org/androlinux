@@ -1,6 +1,7 @@
 package org.androlinux.app
 
 import android.content.Intent
+import android.view.KeyEvent
 import android.os.Build
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -153,8 +154,26 @@ class SetupOnDeviceTest {
         screenshot("07-typed")
         assertTrue("keyboard typing didn't reach Linux", typed.contains("typed-ok"))
 
-        // Swipe right = right click (the desktop menu). Checked by eye in the screenshot.
+        // A physical keyboard (USB-C or Bluetooth): key presses arrive as key events.
         device.findObject(By.text("⌄"))?.click()
+        Thread.sleep(1_000)
+        for (code in listOf(KeyEvent.KEYCODE_T, KeyEvent.KEYCODE_O, KeyEvent.KEYCODE_U, KeyEvent.KEYCODE_C,
+                KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_W,
+                KeyEvent.KEYCODE_O, KeyEvent.KEYCODE_K)) {
+            device.pressKeyCode(code)
+            Thread.sleep(150)
+        }
+        device.pressKeyCode(KeyEvent.KEYCODE_ENTER)
+        var hw = ""
+        for (i in 1..10) {
+            hw = linux("test -f /root/hwok && echo hw-ok || true")
+            if (hw.contains("hw-ok")) break
+            Thread.sleep(1_000)
+        }
+        screenshot("07b-hardware-keys")
+        assertTrue("physical keyboard keys didn't reach Linux", hw.contains("hw-ok"))
+
+        // Swipe right = right click (the desktop menu). Checked by eye in the screenshot.
         val (mx, my) = screenPoint(900f, 300f)
         val right = (device.displayWidth.coerceAtLeast(device.displayHeight) * 0.2f).toInt()
         device.swipe(mx - right / 2, my, mx + right / 2, my, 6)

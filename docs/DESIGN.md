@@ -104,6 +104,13 @@ see-through keyboard (`DesktopKeyboard.kt`: Esc, Tab, Ctrl, Alt, Super, arrows, 
 repeat, caps lock by double-tapping Shift) and haptics (`Haptics.kt`: Android's predefined tick,
 click, double click and heavy click).
 
+**Physical keyboard and mouse** (USB-C through OTG, or Bluetooth; `HardwareInput.kt`): keys
+are sent as X keysyms using the character Android's keyboard layout gives with only Shift
+applied, so Ctrl+C arrives as Ctrl and "c" and non-US layouts type the right letters. A key's
+release sends the same keysym its press did. Back, volume and power stay with the phone. A
+mouse bypasses the gesture engine: the pointer follows it, its buttons are used as they are
+(right button = right click, with the right-click buzz), and the wheel scrolls.
+
 **Touch, haptics and keyboard settings** live in `/etc/androlinux/input.conf`, edited with
 `sudo hoodfit input set KEY VALUE` (see the README). The app re-reads the file when it changes
 and skips bad lines (a typo must never leave a child without a mouse). `hoodfit input` and

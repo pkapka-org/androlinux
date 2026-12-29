@@ -51,6 +51,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -106,9 +117,51 @@ fun DesktopScreen(app: AndroLinuxApp, service: LinuxSessionService?, onExit: () 
     val view = remember { DesktopView() }
     val holder = remember { arrayOfNulls<Any>(2) }   // [RfbClient, Bitmap]
     var buttons by remember { mutableIntStateOf(0) }
+    val heldKeys = remember { HeldKeys() }
+    val focus = remember { FocusRequester() }
 
     fun rfb() = holder[0] as RfbClient?
     fun sendPointer(extra: Int = 0) = rfb()?.pointer(view.pointerX.toInt(), view.pointerY.toInt(), buttons or extra)
+
+    // A real keyboard (USB-C, Bluetooth): every key goes to Linux, like on a laptop.
+    fun hardwareKey(e: KeyEvent): Boolean {
+        val c = rfb() ?: return false
+        val native = e.nativeKeyEvent
+        return when (native.action) {
+            android.view.KeyEvent.ACTION_DOWN -> {
+                val typed = native.getUnicodeChar(native.metaState and
+                    (android.view.KeyEvent.META_SHIFT_MASK or android.view.KeyEvent.META_CAPS_LOCK_ON))
+                val sym = heldKeys.down(native.keyCode, typed) ?: return false
+                c.key(sym, true); true
+            }
+            android.view.KeyEvent.ACTION_UP -> {
+                val sym = heldKeys.up(native.keyCode) ?: return false
+                c.key(sym, false); true
+            }
+            else -> false
+        }
+    }
+
+    // A real mouse: the pointer goes exactly where the mouse is; its buttons and wheel are used as they are.
+    fun hardwareMouse(type: PointerEventType, x: Float, y: Float, androidButtons: Int, scrollY: Float) {
+        view.moveTo(x, y)
+        when (type) {
+            PointerEventType.Scroll -> {
+                val steps = if (scrollY < 0) 1 else if (scrollY > 0) -1 else 0
+                if (steps != 0) { val bit = if (steps > 0) 8 else 16; sendPointer(bit); sendPointer() }
+            }
+            else -> {
+                val now = HardwareKeys.mouseButtons(androidButtons)
+                if (now != buttons) {
+                    val pressed = now and buttons.inv()
+                    if (pressed and 4 != 0) haptics.play(liveConfig[0].haptic("right-click"))
+                    else if (pressed and 1 != 0) haptics.play(liveConfig[0].haptic("left-click"))
+                }
+                buttons = now
+                sendPointer()
+            }
+        }
+    }
 
     val engine = remember {
         GestureEngine(config, density, object : GestureEngine.Sink {
@@ -144,7 +197,7 @@ fun DesktopScreen(app: AndroLinuxApp, service: LinuxSessionService?, onExit: () 
         onDispose {
             controller.show(WindowInsetsCompat.Type.systemBars())
             activity.requestedOrientation = before
-            (holder[0] as RfbClient?)?.close()
+            (holder[0] as RfbClient?)?.let { c -> heldKeys.releaseAll().forEach { c.key(it, false) }; c.close() }
             holder[0] = null
         }
     }
@@ -187,6 +240,7 @@ fun DesktopScreen(app: AndroLinuxApp, service: LinuxSessionService?, onExit: () 
                 val client = result.client
                 holder[0] = client
                 state = DeskState.Running
+                main.postDelayed({ runCatching { focus.requestFocus() } }, 300)
                 thread(name = "rfb-reader", isDaemon = true) {
                     client.run()
                 }
@@ -235,7 +289,25 @@ fun DesktopScreen(app: AndroLinuxApp, service: LinuxSessionService?, onExit: () 
                             view.layout(it.width.toFloat(), it.height.toFloat(), c?.width ?: 1, c?.height ?: 1)
                             frame++
                         }
-                        .pointerInteropFilter { e -> feed(engine, e); true },
+                        .focusRequester(focus)
+                        .focusable()
+                        .onPreviewKeyEvent { hardwareKey(it) }
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull() ?: continue
+                                    if (ch.type != PointerType.Mouse) continue
+                                    hardwareMouse(ev.type, ch.position.x, ch.position.y,
+                                        (if (ev.buttons.isPrimaryPressed) MotionEvent.BUTTON_PRIMARY else 0) or
+                                            (if (ev.buttons.isSecondaryPressed) MotionEvent.BUTTON_SECONDARY else 0) or
+                                            (if (ev.buttons.isTertiaryPressed) MotionEvent.BUTTON_TERTIARY else 0),
+                                        ch.scrollDelta.y)
+                                    ev.changes.forEach { it.consume() }
+                                }
+                            }
+                        }
+                        .pointerInteropFilter { e -> if (!isMouse(e)) feed(engine, e); true },
                 ) {
                     @Suppress("UNUSED_EXPRESSION") frame
                     val bmp = holder[1] as Bitmap? ?: return@Canvas
@@ -332,6 +404,8 @@ private fun Message(content: @Composable () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     ) { content() }
 }
+
+private fun isMouse(e: MotionEvent) = e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE
 
 private fun feed(engine: GestureEngine, e: MotionEvent) {
     val t = e.eventTime

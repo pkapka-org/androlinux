@@ -120,6 +120,13 @@ hoodfit input export > my-touch.conf                 # share yours
 sudo hoodfit input import my-touch.conf
 ```
 
+**A real keyboard and mouse:** plug a USB keyboard or mouse into the phone's USB-C port
+(directly, or through a small USB-C to USB-A adapter or hub), or pair Bluetooth ones. On
+the desktop every key goes to Linux like on a laptop (Ctrl+C, Alt+Tab, F-keys, arrows, the
+Windows key), the mouse pointer goes where the mouse is, and the wheel scrolls. The
+terminal screen already worked with keyboards. With a USB-C hub that has HDMI and a phone
+that supports video out, the phone becomes a small desktop computer.
+
 The app picks up changes within a couple of seconds. From a terminal you can also run
 `androlinux-desktop start|stop|status`, and programs started in the app's terminal open
 their windows on the desktop.
