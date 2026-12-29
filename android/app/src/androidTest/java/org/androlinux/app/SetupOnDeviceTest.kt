@@ -130,7 +130,14 @@ class SetupOnDeviceTest {
         screenshot("05-terminal-window")
 
         // Show the see-through keyboard and type a command into the terminal window.
-        device.findObject(By.desc("Keyboard")).click()
+        // Swipe up = keyboard (gesture.swipe-up). The ⌨ button is the fallback.
+        val (cx, cy) = screenPoint(1000f, 400f)
+        val lift = (device.displayHeight.coerceAtMost(device.displayWidth) * 0.45f).toInt()
+        device.swipe(cx, cy, cx, cy - lift, 6)
+        if (device.wait(Until.findObject(By.text("Enter")), 5_000) == null) {
+            log("swipe up didn't show the keyboard; using the button")
+            device.wait(Until.findObject(By.desc("Keyboard")), 5_000)?.click()
+        }
         assertNotNull("keyboard not shown", device.wait(Until.findObject(By.text("Enter")), 10_000))
         screenshot("06-keyboard")
         for (key in listOf("t", "o", "u", "c", "h", "space", "k", "b", "o", "k", "Enter")) {
@@ -149,7 +156,8 @@ class SetupOnDeviceTest {
         // Swipe right = right click (the desktop menu). Checked by eye in the screenshot.
         device.findObject(By.text("⌄"))?.click()
         val (mx, my) = screenPoint(900f, 300f)
-        device.swipe(mx, my, mx + 250, my, 8)
+        val right = (device.displayWidth.coerceAtLeast(device.displayHeight) * 0.2f).toInt()
+        device.swipe(mx - right / 2, my, mx + right / 2, my, 6)
         Thread.sleep(3_000)
         screenshot("08-swipe-right-menu")
         linux("sudo hoodfit input reset mouse.mode")

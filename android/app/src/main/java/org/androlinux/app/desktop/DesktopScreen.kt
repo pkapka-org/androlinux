@@ -54,6 +54,8 @@ import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -258,10 +260,10 @@ fun DesktopScreen(app: AndroLinuxApp, service: LinuxSessionService?, onExit: () 
                     )
                 }
                 Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SmallButton(onClick = { keyboard = !keyboard; haptics.play(config.haptic("keyboard")) }) {
+                    SmallButton(onClick = { keyboard = !keyboard; haptics.play(config.haptic("keyboard")) }, label = "Keyboard") {
                         Icon(Icons.Filled.Keyboard, "Keyboard", tint = Color.White)
                     }
-                    SmallButton(onClick = onExit) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+                    SmallButton(onClick = onExit, label = "Back") { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
                 }
             }
             is DeskState.Starting -> Message {
@@ -315,8 +317,9 @@ fun DesktopScreen(app: AndroLinuxApp, service: LinuxSessionService?, onExit: () 
 }
 
 @Composable
-private fun SmallButton(onClick: () -> Unit, content: @Composable () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f))) {
+private fun SmallButton(onClick: () -> Unit, label: String, content: @Composable () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f))
+        .semantics { contentDescription = label }) {
         content()
     }
 }
