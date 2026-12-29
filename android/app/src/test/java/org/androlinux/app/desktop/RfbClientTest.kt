@@ -60,6 +60,9 @@ class RfbClientTest {
             o.write(byteArrayOf(0, 0)); o.writeShort(1)
             o.writeShort(1); o.writeShort(1); o.writeShort(2); o.writeShort(1); o.writeInt(1)
             o.writeShort(1); o.writeShort(0); o.flush()
+            // Java's pipes break once the thread on one end has ended, so stay until the
+            // client has read everything.
+            events.frames.await(5, TimeUnit.SECONDS)
         }
         client.handshake()
         thread(isDaemon = true) { client.run() }
