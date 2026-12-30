@@ -2,7 +2,7 @@
 
 **A real Linux computer, running as an app on an Android phone.**
 
-Many kids don't have a laptop, but many have a phone. AndroLinux turns that phone into a computer: install the app, finish the setup, and you get a full Linux system with a terminal, `sudo apt`, Python, notebooks, an office suite and a browser.
+Many people don't have a laptop, but nearly everyone has a phone. AndroLinux turns that phone into a computer: install the app, finish the setup, and you get a full Linux system with a terminal, `sudo apt`, Python, notebooks, an office suite and a browser. Use it to learn, to code, or for real work.
 
 AndroLinux is a **community project**. It is free, open source, works offline, and has no company servers.
 
@@ -31,7 +31,7 @@ Android (the outer world)
 - **Full Linux:** Debian ARM64 with `sudo apt install` and the normal Linux tools.
 - **No root needed:** runs as an ordinary Android app (via proot).
 - **Offline first:** after setup, everything works without internet.
-- **Touch-friendly GUI:** a launcher, setup wizard and settings built for phones and kids.
+- **Touch-friendly GUI:** a launcher, setup wizard and settings built for phones.
 - **A real desktop:** Xfce with a Debian-style dock and your Desktop folder as icons, sized like
   the smallest tablet. Touch is the mouse, haptics tell left and right clicks apart, and a
   see-through keyboard lets you see the screen while you type.
@@ -224,7 +224,7 @@ fails with a dpkg access error. `rootfs/run-on-desktop.sh` runs it.
 
 ### Tests on devices
 
-`android/app/src/androidTest/.../SetupOnDeviceTest.kt` goes through setup the way a child
+`android/app/src/androidTest/.../SetupOnDeviceTest.kt` goes through setup the way a person
 would, then checks `apt`, Python, `realpath` and hoodfit inside the app's own process.
 
 - **Emulator or USB phone:** `sh android/scripts/run-device-test.sh <image.tar.xz>`

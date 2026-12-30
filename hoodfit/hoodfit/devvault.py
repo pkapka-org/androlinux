@@ -65,8 +65,8 @@ class VaultState:
             if self.failures >= self.MAX_FAILURES:
                 self.locked_until = now + self.LOCKOUT_SECONDS
                 self.failures = 0
-            return {"ok": False, "code": "bad_pin", "error": "wrong parent/teacher PIN"}
-        return {"ok": False, "code": "pin_required", "error": "parent/teacher PIN required"}
+            return {"ok": False, "code": "bad_pin", "error": "wrong vault PIN"}
+        return {"ok": False, "code": "pin_required", "error": "vault PIN required"}
 
     def handle(self, req: dict) -> dict:
         op = req.get("op")
@@ -133,7 +133,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--socket", required=True)
     p.add_argument("--store", required=True)
-    p.add_argument("--pin", help="set (or with '' clear) the parent/teacher PIN")
+    p.add_argument("--pin", help="set (or with '' clear) the vault PIN")
     a = p.parse_args()
     server = DevVaultServer(a.socket, VaultState(Path(a.store), a.pin))
     print(f"devvault listening on {a.socket} (development only, secrets not encrypted)")

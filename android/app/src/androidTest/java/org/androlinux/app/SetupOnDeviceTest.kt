@@ -22,7 +22,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * End-to-end check on a real device or emulator, the way a child would use the app:
+ * End-to-end check on a real device or emulator, the way a person would use the app:
  * Linux image in place -> tap "Set up" -> home screen -> Linux commands work -> terminal opens.
  *
  * The test runs inside the app's own process, so Linux runs under the same Android

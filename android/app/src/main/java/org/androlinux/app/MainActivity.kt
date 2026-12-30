@@ -142,7 +142,7 @@ private fun SetupScreen(vm: MainViewModel) {
                 }
             }
             OutlinedButton(onClick = { pickFile.launch(arrayOf("*/*")) }, enabled = !vm.busy) {
-                Text(if (picked == null) "Already have the Linux file? (from a friend or school)" else "Using the file you picked")
+                Text(if (picked == null) "Already have the Linux file? (from another phone or a PC)" else "Using the file you picked")
             }
             Button(
                 onClick = {
@@ -249,7 +249,7 @@ private fun SettingsScreen(vm: MainViewModel) {
     Scaffold { pad ->
         Column(Modifier.padding(pad).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Settings", fontSize = 28.sp)
-            Text("Parent/teacher PIN: needed to add or remove hardware and keys. Leave the new PIN empty to turn it off.")
+            Text("Vault PIN (optional): when set, it's needed to add or remove hardware and saved keys. Leave the new PIN empty to turn it off.")
             OutlinedTextField(current, { current = it }, label = { Text("Current PIN (if set)") },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))

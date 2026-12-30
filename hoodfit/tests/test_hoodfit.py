@@ -164,7 +164,7 @@ class TestKeysCommand(Env):
 
 
 class TestHardware(Env):
-    def add_cpu(self, name="cpu", target="kid@box", keygen=False):
+    def add_cpu(self, name="cpu", target="user@box", keygen=False):
         args = ["add", "cpu", "--ssh", target, "--name", name]
         if not keygen:
             args.append("--no-keygen")
@@ -178,7 +178,7 @@ class TestHardware(Env):
         self.assertIn("cpu", out)
         self.assertIn("online", out)
         rc, out, _ = self.hoodfit("status", "--json")
-        self.assertEqual(json.loads(out)[0]["where"], "kid@box")
+        self.assertEqual(json.loads(out)[0]["where"], "user@box")
         self.assertEqual(self.hoodfit("remove", "cpu")[0], 0)
         rc, out, _ = self.hoodfit("status")
         self.assertIn("Nothing plugged in", out)
@@ -189,7 +189,7 @@ class TestHardware(Env):
         self.assertEqual(self.hoodfit("add", "cpu", "--ssh", "a@b", "--name", "Bad Name", "--no-keygen")[0], 2)
 
     def test_offline_machine_shows_offline(self):
-        self.add_cpu(target="kid@unreachable")
+        self.add_cpu(target="user@unreachable")
         rc, out, _ = self.hoodfit("status")
         self.assertIn("offline", out)
 
@@ -229,7 +229,7 @@ class TestHardware(Env):
 class TestRun(Env):
     def setUp(self):
         super().setUp()
-        rc, _, err = self.hoodfit("add", "cpu", "--ssh", "kid@box", "--name", "big", "--no-keygen")
+        rc, _, err = self.hoodfit("add", "cpu", "--ssh", "user@box", "--name", "big", "--no-keygen")
         self.assertEqual(rc, 0, err)
         (self.project / "data.txt").write_text("3\n4\n")
         (self.project / "sum.py").write_text(
@@ -271,7 +271,7 @@ class TestRun(Env):
         self.assertEqual((self.project / "out.txt").read_text(), "it's a test")
 
     def test_unreachable_fails_or_falls_back(self):
-        self.hoodfit("add", "cpu", "--ssh", "kid@unreachable", "--name", "down", "--no-keygen")
+        self.hoodfit("add", "cpu", "--ssh", "user@unreachable", "--name", "down", "--no-keygen")
         rc, _, err = self.hoodfit("run", "--on", "down", "--", "true")
         self.assertEqual(rc, 2)
         self.assertIn("cannot reach", err)
@@ -287,7 +287,7 @@ class TestRun(Env):
         (plugdir / "tok-cpu.yaml").write_text(
             "name: tok-cpu\ntype: cpu\nconnect: ssh\nneeds_key: token\n"
             "token_env: MY_TOKEN\nrun: \"{command}\"\n")
-        rc, _, err = self.hoodfit("add", "cpu", "--ssh", "kid@box", "--name", "tk",
+        rc, _, err = self.hoodfit("add", "cpu", "--ssh", "user@box", "--name", "tk",
                                   "--plugin", "tok-cpu", "--token-stdin", stdin="sekret\n")
         self.assertEqual(rc, 0, err)
         rc, _, err = self.hoodfit("run", "--on", "tk", "--", "sh", "-c", "printf %s \"$MY_TOKEN\" > tok.txt")
@@ -296,20 +296,20 @@ class TestRun(Env):
         self.assertFalse(any("sekret" in c["command"] for c in self.ssh_calls()))
 
     def test_run_rejects_storage(self):
-        self.hoodfit("add", "storage", "--ssh", "kid@box:files", "--name", "drive", "--no-keygen")
+        self.hoodfit("add", "storage", "--ssh", "user@box:files", "--name", "drive", "--no-keygen")
         rc, _, err = self.hoodfit("run", "--on", "drive", "--", "true")
         self.assertEqual(rc, 2)
 
 
 class TestStorage(Env):
     def test_push_then_pull_elsewhere(self):
-        self.hoodfit("add", "storage", "--ssh", "kid@box:school/notes", "--name", "drive", "--no-keygen")
+        self.hoodfit("add", "storage", "--ssh", "user@box:work/notes", "--name", "drive", "--no-keygen")
         (self.project / "essay.txt").write_text("my essay")
         (self.project / "sub").mkdir()
         (self.project / "sub" / "a.txt").write_text("a")
         rc, _, err = self.hoodfit("sync", "drive", "--push")
         self.assertEqual(rc, 0, err)
-        self.assertEqual((self.remote / "school" / "notes" / "essay.txt").read_text(), "my essay")
+        self.assertEqual((self.remote / "work" / "notes" / "essay.txt").read_text(), "my essay")
         other = self.tmp / "other-phone"
         rc, _, err = self.hoodfit("sync", "drive", "--pull", "--dir", str(other))
         self.assertIn("got 2 file(s)", err)

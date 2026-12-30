@@ -27,7 +27,7 @@ interface SecretStore {
  * Must stay identical to hoodfit/hoodfit/devvault.py (see VaultProtocolTest).
  *
  * One JSON object per line. Reading a secret needs no PIN (jobs must run);
- * changing or deleting one needs the parent/teacher PIN when a PIN is set.
+ * changing or deleting one needs the vault PIN when a PIN is set.
  */
 class VaultProtocol(
     private val store: SecretStore,
@@ -94,13 +94,13 @@ class VaultProtocol(
             failures = 0
             return null
         }
-        if (pin.isEmpty()) return error("pin_required", "parent/teacher PIN required")
+        if (pin.isEmpty()) return error("pin_required", "vault PIN required")
         failures++
         if (failures >= MAX_FAILURES) {
             lockedUntil = now + LOCKOUT_MS
             failures = 0
         }
-        return error("bad_pin", "wrong parent/teacher PIN")
+        return error("bad_pin", "wrong vault PIN")
     }
 
     private fun ok() = buildJsonObject { put("ok", true) }

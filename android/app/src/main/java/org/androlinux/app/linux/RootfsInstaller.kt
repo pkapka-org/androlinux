@@ -24,7 +24,7 @@ data class RootfsManifest(
 )
 
 /**
- * Downloads (or takes from a local file, e.g. shared by a school PC or SD card),
+ * Downloads (or takes from a local file, e.g. shared by another phone, a PC or an SD card),
  * verifies and unpacks the Linux image made by rootfs/build_rootfs.py.
  */
 class RootfsInstaller(private val paths: LinuxPaths, private val downloadDir: File) {

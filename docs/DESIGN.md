@@ -8,7 +8,7 @@ Status: draft for community review.
 2. **Offline first.** After setup, everything works with no internet.
 3. **It runs everything; only the scale changes.** Anything a Linux ARM64 terminal can run should run here, including `sudo apt`, compilers, notebooks and terminal tools such as Claude Code.
 4. **Bring your own hardware (BYOK).** Users who want more power rent or own it themselves and plug it in. The project runs no servers and handles no money.
-5. **Built for kids on cheap phones.** Simple GUI, small downloads, safe defaults, parent/teacher controls.
+5. **A computer for anyone, on any phone.** Learners, hobbyists, adults and professionals. Simple GUI, small downloads, and no limits on what the user can do: it's their computer. Digital and online safety is covered by a tutorial video, not by restrictions.
 
 ### Non-goals
 
@@ -64,10 +64,10 @@ Status: draft for community review.
 
 ### 2.3 GUI
 
-The GUI is the project's own work and the main thing that makes AndroLinux usable by kids.
+The GUI is the project's own work and the main thing that makes AndroLinux easy for people new to Linux.
 
 - Android-native (Jetpack Compose) launcher with big icons for Linux apps.
-- Setup wizard: storage check, choose app packs, battery settings, optional parent/teacher PIN.
+- Setup wizard: storage check, choose app packs, battery settings, a short tutorial video (getting started, and staying safe online).
 - Built-in terminal, always one tap away.
 - **Hardware** screen: the GUI front end for `hoodfit` (add, test, remove, status).
 - A status badge showing where things run: "This phone" or "Plugged in: <name>".
@@ -113,7 +113,7 @@ mouse bypasses the gesture engine: the pointer follows it, its buttons are used 
 
 **Touch, haptics and keyboard settings** live in `/etc/androlinux/input.conf`, edited with
 `sudo hoodfit input set KEY VALUE` (see the README). The app re-reads the file when it changes
-and skips bad lines (a typo must never leave a child without a mouse). `hoodfit input` and
+and skips bad lines (a typo must never leave the user without a mouse). `hoodfit input` and
 `InputConfig.kt` check the same rules; the tests in both read the file shipped in the image.
 
 | Setting | Values |
@@ -131,6 +131,33 @@ flick began before clicking.
 **Next:** typing other languages through the phone's own keyboard (keysyms already cover
 Unicode), sending the Android clipboard to Linux, faster picture encoding (ZRLE) if Raw is too
 slow on low-end phones, and a native X server later (M6).
+
+
+### 2.5 Phone access from Linux (proposal for 0.3)
+
+Linux inside proot can't touch the phone's radios or devices directly: there is no root,
+no `/dev` access for Bluetooth or USB, and Android owns the Wi-Fi. The app does have that
+access, so it lends it to Linux over a second private socket, `/run/androlinux/phone.sock`
+(same rules as the vault: only the app's own Linux can connect). Linux gets an
+`androlinux-phone` command and a small Python module, `androlinux.phone`, for scripts. Each
+Android permission is asked for the first time it's used, with Android's own dialog, and
+Settings → *Phone access* shows what has been used and can turn it off.
+
+| Feature | What Linux gets | Android limits |
+|---|---|---|
+| Internet | Already works: Linux uses the phone's connection (Wi-Fi or mobile data) | none |
+| Wi-Fi | `androlinux-phone wifi` status (network name, signal, IP), `wifi scan`; `wifi connect` opens Android's Wi-Fi panel | network names need the location permission; scans are limited to 4 every 2 minutes; since Android 10 apps can't switch Wi-Fi on or join networks silently |
+| Bluetooth devices | `bt list` (paired), `bt scan`; **classic serial** (SPP/RFCOMM: Arduino HC-05, printers, OBD readers) appears as a serial port (a pty such as `/run/androlinux/tty/bt-HC05`) that `screen`, `minicom` or `pyserial` open like any serial port; **Bluetooth Low Energy**: read, write and notify on GATT characteristics from Python | needs the Nearby devices permission (Android 12+); BlueZ and `bluetoothctl` can't work inside Linux (no access to the Bluetooth chip) |
+| Bluetooth keyboard, mouse, headphones | Keyboard and mouse already work on the desktop; headphones play Linux sound once audio is bridged (M6) | paired in Android's settings |
+| USB devices (OTG) | USB serial (Arduino, ESP32, Raspberry Pi Pico) as a serial port, so `arduino-cli`, `esptool` and `mpremote` can program boards; USB drives through Android's file picker as a shared folder | the user approves each USB device in Android's dialog |
+| Phone features | clipboard both ways, notifications (`notify-send` shows an Android notification), open a link or file in an Android app, share sheet, take a photo, location, sensors, battery, vibrate, torch, text-to-speech | each needs its own permission on first use |
+
+Termux:API already offers many of these as `termux-*` commands; AndroLinux should provide the
+same command names as aliases so existing scripts work unchanged.
+
+Build order: clipboard, notifications and open-link first (no permissions, most used), then
+USB serial and Bluetooth serial (makers and electronics work), then Wi-Fi status/scan, BLE,
+camera, location and sensors.
 
 ---
 
@@ -186,7 +213,7 @@ as a plug-in.
 - Tokens and SSH private keys are passed through the local control socket to the Android **key vault** (encrypted with the Android Keystore).
 - They are never written into the Linux filesystem or any synced folder.
 - For SSH, `hoodfit` generates an ed25519 key pair and shows the public key for the user to add at their provider. The private key stays in the vault, and the app makes it available to `ssh` only while a hoodfit connection is in use (agent-style).
-- Optional parent/teacher PIN required for `keys set`, `add` and `remove`.
+- Optional vault PIN (off by default): if the user sets one, it's needed for `keys set`, `add` and `remove`, like a password on a keyring.
 
 ### 3.4 Plug-ins are apt packages
 
@@ -226,13 +253,13 @@ Plug-in rules for the official repository:
 
 ---
 
-## 4. Safety and privacy (kids first)
+## 4. Safety and privacy
 
 - No analytics or tracking in the app.
 - Nothing leaves the phone unless the user explicitly plugs something in.
 - The status bar always shows connected external machines.
-- Parent/teacher mode: PIN, allowed-provider list, on/off switch for all plugged-in hardware.
-- Comply with children's privacy law (COPPA, GDPR-K and local equivalents). Since there's no data collection, this is mostly a matter of design.
+- One switch to unplug all external hardware at once.
+- Collects no personal data, so there's nothing to leak or sell.
 
 ---
 
@@ -255,7 +282,7 @@ and a shared test vector keeps the PIN hash format identical in both.
   - Termux no longer updates its Play version because of Play policy changes.
   - Play's Device and Network Abuse policy forbids downloading executable code from outside Play, except in VMs and interpreters; a Linux userland may or may not be judged to fit that exception.
   - The always-on Linux service uses the `specialUse` foreground service type. Play requires a written declaration and a demo video for it in Play Console.
-- Offline sharing: let one phone or a school PC hand the Linux image to other phones over Wi-Fi or SD card, saving each kid's mobile data.
+- Offline sharing: let one phone or PC hand the Linux image to other phones over Wi-Fi or SD card, saving everyone's mobile data.
 
 ### 5.1 Platform findings (December 2026)
 
@@ -284,7 +311,8 @@ filter. Always confirm a fix inside the app itself.
 | **M4: hoodfit** | `keys`, `add`/`remove`, `status`, `run` over SSH; key vault |
 | **M5: Plug-ins** | Signed apt repository, first community manifests, Hardware screen in the GUI |
 | **M6: Polish** | Native X11, audio, external display, armv7 build, offline image sharing |
-| **App Center** (proposal, 0.3) | Install apps from official sources with one tap (§6.2) |
+| **App Center** (proposal, 0.3) | Install and update apps from official sources with one tap; community catalog with an update bot (§6.2) |
+| **Phone access** (proposal, 0.3) | Bluetooth, Wi-Fi, USB serial, clipboard, notifications and sensors for Linux through the app (§2.5) |
 | **M7: Virtual capacity** | Find plugged-in machines and give heavy jobs to them automatically; manage VMs on remote hosts |
 
 ### 6.1 Virtual capacity (M7)
@@ -353,10 +381,23 @@ sudo androlinux-apps remove vscode
 androlinux-apps list --installed
 ```
 
-**For kids and schools:** a parent/teacher PIN can limit the App Center to an approved list
-(or to apps tagged `kids`); every app shows its size and whether it needs Wi-Fi; downloads
-are cached so one phone or a school PC can share them over Wi-Fi or SD card instead of each
-phone downloading the same thing.
+**Community-maintained, always up to date:**
+- The catalog lives in its own public repository. Anyone can add an app by pull request;
+  each recipe names its maintainers, and catalog maintainers review every change.
+- A bot runs daily: for each recipe it checks the official source for a new version (the
+  vendor's apt repository, GitHub releases, the download page's checksum file), then opens a
+  pull request with the new version and SHA-256. CI installs the recipe on arm64 and amd64 in
+  an emulator and marks it "works on phone". A maintainer merges it.
+- The app fetches the catalog index signed with the catalog's key, so a tampered mirror is
+  refused. Recipes that keep failing are marked broken, and abandoned ones are hidden.
+- On the phone: `sudo androlinux-apps update` runs `apt upgrade` and updates non-apt apps whose
+  recipe has a newer version. The GUI has an **Updates** tab with *Update all*, and can check
+  daily on Wi-Fi (the user's choice) and show a notification.
+- Every app page has *Report a problem*, which opens an issue in the catalog repository.
+
+**No gatekeeping:** it's the user's computer. The catalog only decides what is listed;
+`apt`, `curl` and `pip` keep working for anything else. Downloads are cached so one phone or
+PC can share them over Wi-Fi or SD card, saving mobile data.
 
 **What can't be listed** (it doesn't work inside proot, which has no systemd, FUSE or
 sandboxing namespaces): Snap, Flatpak and AppImage packages, and apps that are x86-only

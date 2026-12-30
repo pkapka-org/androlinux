@@ -7,7 +7,7 @@ package org.androlinux.app.desktop
  * the file shipped in the Linux image, so the two stay in step.
  *
  * A bad line is skipped (and reported) instead of failing: a typo must never leave a
- * child without a working mouse.
+ * user without a working mouse.
  */
 data class InputConfig(val values: Map<String, String>, val problems: List<String> = emptyList()) {
 

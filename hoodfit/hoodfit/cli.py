@@ -32,7 +32,7 @@ def say(msg: str) -> None:
 def ask_pin(vault: Vault) -> str | None:
     if not vault.pin_set():
         return None
-    return os.environ.get("HOODFIT_PIN") or getpass.getpass("Parent/teacher PIN: ")
+    return os.environ.get("HOODFIT_PIN") or getpass.getpass("Vault PIN: ")
 
 
 def ask_secret(prompt: str, token: str | None, from_stdin: bool) -> str:
