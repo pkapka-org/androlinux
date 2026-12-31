@@ -146,8 +146,26 @@ androlinux-phone share --file ~/photo.png                     # Android's share 
 
 From Python: `from androlinux import phone; phone.notify("Done")`. `notify-send` and Termux:API's
 names (`termux-clipboard-get`, `termux-notification`, `termux-open-url`, `termux-share`...) work too,
-so existing scripts run unchanged. Bluetooth, Wi-Fi status and USB devices come next
-([design](docs/DESIGN.md), §2.5).
+so existing scripts run unchanged.
+
+**Serial devices (Arduino, ESP32, Raspberry Pi Pico, USB-serial adapters, Bluetooth modules):**
+plug the board into the USB-C port (with an adapter if its cable is USB-A), or pair a Bluetooth
+serial module (HC-05, HC-06, an ESP32 running BluetoothSerial) in Android's Bluetooth settings.
+Then:
+
+```bash
+androlinux-phone serial list                    # usb-1002  usb  Arduino Uno (2341:0043 Cdc)
+androlinux-phone serial open usb-1002 --name uno
+screen /run/androlinux/tty/uno 115200           # or minicom, picocom, pyserial, mpremote
+arduino-cli upload -p /run/androlinux/tty/uno --fqbn arduino:avr:uno sketch/
+androlinux-phone serial bootloader uno && esptool --port /run/androlinux/tty/uno --before no_reset write_flash 0x0 fw.bin
+androlinux-phone serial close uno
+```
+
+The phone asks once to allow each USB device, and once for Bluetooth. The port's baud rate
+follows the program; devices that need parity (e.g. Modbus 8E1) are opened with `--mode 8E1`.
+A port stays open while the terminal that opened it is running. Wi-Fi status and Bluetooth
+Low Energy come next ([design](docs/DESIGN.md), §2.5).
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the full design and the `hoodfit` command reference.
 

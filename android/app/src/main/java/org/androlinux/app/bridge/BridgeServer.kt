@@ -18,6 +18,8 @@ class BridgeServer(
     private val socketFile: File,
     private val name: String,
     private val handle: (String) -> String,
+    /** Optional: may take a connection over for streaming (serial ports); returns true if it did. */
+    private val takeOver: ((String, LocalSocket) -> Boolean)? = null,
 ) {
     @Volatile private var server: LocalServerSocket? = null
     @Volatile private var bound: LocalSocket? = null
@@ -49,9 +51,22 @@ class BridgeServer(
                 return
             }
             it.soTimeout = 10_000
-            val line = it.inputStream.bufferedReader().readLine() ?: return
+            val line = readLine(it.inputStream) ?: return
+            if (takeOver?.invoke(line, it) == true) return
             it.outputStream.write((handle(line) + "\n").toByteArray())
             it.outputStream.flush()
+        }
+    }
+
+    /** One line, read byte by byte so nothing after it is consumed (a streaming connection continues there). */
+    private fun readLine(input: java.io.InputStream): String? {
+        val buf = java.io.ByteArrayOutputStream()
+        while (true) {
+            val b = input.read()
+            if (b < 0) return if (buf.size() == 0) null else buf.toString("UTF-8")
+            if (b == '\n'.code) return buf.toString("UTF-8")
+            if (buf.size() > 4 * 1024 * 1024) return null
+            buf.write(b)
         }
     }
 

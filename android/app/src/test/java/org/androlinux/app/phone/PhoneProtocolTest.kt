@@ -110,6 +110,22 @@ class PhoneProtocolTest {
         assertEquals("too_big", call("""{"op":"clipboard_set","text":"${"a".repeat(PhoneProtocol.MAX_TEXT + 1)}"}""").code())
     }
 
+    @Test fun serialRequests() {
+        val calls = mutableListOf<String>()
+        val serial = object : org.androlinux.app.serial.SerialService {
+            override fun list() = listOf(org.androlinux.app.serial.SerialDeviceInfo("usb-7", "usb", "CH340", "1a86:7523", false)) to "off"
+            override fun control(id: String, dtr: Boolean?, rts: Boolean?, pulseMs: Int?) { calls += "$id $dtr $rts $pulseMs" }
+        }
+        val p = PhoneProtocol(phone, LinuxFiles(rootfs, storage), serial)
+        val list = Json.parseToJsonElement(p.handleLine("""{"op":"serial_list"}""")).jsonObject
+        assertEquals("off", list["bluetooth"]!!.jsonPrimitive.content)
+        assertTrue(list.toString().contains("\"id\":\"usb-7\""))
+        p.handleLine("""{"op":"serial_control","id":"usb-7","dtr":false,"rts":false,"pulse_ms":250}""")
+        assertEquals(listOf("usb-7 false false 250"), calls)
+        // Without serial support (and for the plain protocol test above) it says so.
+        assertEquals("unavailable", call("""{"op":"serial_list"}""").code())
+    }
+
     @Test fun uriDetection() {
         assertTrue(PhoneProtocol.isUri("https://x.org")); assertTrue(PhoneProtocol.isUri("tel:+123"))
         assertFalse(PhoneProtocol.isUri("/root/a.txt")); assertFalse(PhoneProtocol.isUri("file:///a"))

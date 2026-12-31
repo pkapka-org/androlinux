@@ -10,6 +10,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.io.File
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.putJsonObject
+import org.androlinux.app.serial.SerialService
 
 /** Something the phone can't do right now, with a code Linux scripts can check. */
 class PhoneError(val code: String, message: String) : Exception(message)
@@ -60,7 +63,7 @@ class LinuxFiles(private val rootfs: File, private val sharedStorage: File?) {
  * /run/androlinux/phone.sock. One JSON object per line, one request per connection.
  * Must stay in step with rootfs/overlay/usr/lib/python3/dist-packages/androlinux/phone.py.
  */
-class PhoneProtocol(private val phone: Phone, private val files: LinuxFiles) {
+class PhoneProtocol(private val phone: Phone, private val files: LinuxFiles, private val serial: SerialService? = null) {
     fun handleLine(line: String): String {
         val req = try {
             Json.parseToJsonElement(line).jsonObject
@@ -108,6 +111,27 @@ class PhoneProtocol(private val phone: Phone, private val files: LinuxFiles) {
                 if (path != null) phone.shareFile(files.outside(path), mimeOf(path)) else phone.shareText(text("text"))
                 ok()
             }
+            "serial_list" -> {
+                val s = serial ?: throw PhoneError("unavailable", "serial ports aren't available")
+                val (devices, bluetooth) = s.list()
+                buildJsonObject {
+                    put("ok", true); put("bluetooth", bluetooth)
+                    putJsonArray("devices") {
+                        devices.forEach { d ->
+                            add(buildJsonObject {
+                                put("id", d.id); put("kind", d.kind); put("name", d.name); put("detail", d.detail); put("open", d.open)
+                            })
+                        }
+                    }
+                }
+            }
+            "serial_control" -> {
+                val s = serial ?: throw PhoneError("unavailable", "serial ports aren't available")
+                fun bool(k: String) = (req[k] as? JsonPrimitive)?.booleanOrNull
+                s.control(str("id") ?: throw PhoneError("bad_request", "missing \"id\""), bool("dtr"), bool("rts"),
+                    (req["pulse_ms"] as? JsonPrimitive)?.intOrNull)
+                ok()
+            }
             else -> throw PhoneError("unknown_op", "unknown request: ${str("op")}")
         }
     }
@@ -119,7 +143,7 @@ class PhoneProtocol(private val phone: Phone, private val files: LinuxFiles) {
     companion object {
         const val VERSION = 1
         const val MAX_TEXT = 1 shl 20
-        val FEATURES = listOf("clipboard", "notify", "open", "share")
+        val FEATURES = listOf("clipboard", "notify", "open", "share", "serial")
 
         /** A link with a scheme (https:, mailto:, tel:, geo:...), not a file path. */
         fun isUri(target: String): Boolean {

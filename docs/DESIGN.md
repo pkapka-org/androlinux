@@ -133,7 +133,7 @@ Unicode), sending the Android clipboard to Linux, faster picture encoding (ZRLE)
 slow on low-end phones, and a native X server later (M6).
 
 
-### 2.5 Phone access from Linux (0.3; first part built)
+### 2.5 Phone access from Linux (0.3; clipboard, notifications, open/share and serial built)
 
 Linux inside proot can't touch the phone's radios or devices directly: there is no root,
 no `/dev` access for Bluetooth or USB, and Android owns the Wi-Fi. The app does have that
@@ -163,6 +163,25 @@ the Termux:API names. Android only lets the app on screen read the clipboard or 
 apps; when AndroLinux is in the background, `open` and `share` post a notification to tap
 instead. Files are handed out through a FileProvider, only from inside Linux or shared storage
 (symlinks pointing elsewhere and `..` are refused).
+
+**Serial, built (December 2026):** `androlinux-phone serial list|open|close|reset|bootloader`.
+- App: `SerialPorts.kt` finds USB serial devices with usb-serial-for-android (MIT; CH340, CP210x,
+  FTDI, PL2303, CDC-ACM) and paired Bluetooth devices, asks Android's permission (USB dialog;
+  Nearby devices for Bluetooth, through `PermissionActivity`), and connects (Bluetooth: SPP UUID,
+  with an unauthenticated retry for cheap modules). Debug builds add `test-loopback`, an echo
+  device, so the emulator test covers the whole path without hardware.
+- Wire: `serial_open` on phone.sock turns the connection into a stream of frames (1 type byte,
+  4-byte length, payload): `D` data both ways, `C` JSON settings and DTR/RTS from Linux, `E` from
+  the app when the device goes away. `serial_list` and `serial_control` are ordinary requests.
+- Linux: `androlinux/serial.py` keeps a pseudo-terminal per device and links it as
+  `/run/androlinux/tty/<name>`. It watches the port's termios and sends baud and stop-bit
+  changes; DTR/RTS go on when a program opens the port and off when it closes, like a real
+  serial port with HUPCL (that resets an Arduino before an upload).
+- Limits found while building: Linux pseudo-terminals always report 8 data bits and no parity,
+  so those come from `--mode` (e.g. 8E1); modem-line ioctls (TIOCMSET) fail on a
+  pseudo-terminal, so esptool's own reset doesn't work: `serial bootloader` does esptool's
+  classic reset sequence first, then `esptool --before no_reset`. A port lives as long as the
+  Linux session that opened it (proot runs with --kill-on-exit). Not yet tried with real boards.
 
 Build order: clipboard, notifications and open-link first (no permissions, most used), then
 USB serial and Bluetooth serial (makers and electronics work), then Wi-Fi status/scan, BLE,
@@ -321,7 +340,7 @@ filter. Always confirm a fix inside the app itself.
 | **M5: Plug-ins** | Signed apt repository, first community manifests, Hardware screen in the GUI |
 | **M6: Polish** | Native X11, audio, external display, armv7 build, offline image sharing |
 | **App Center** (proposal, 0.3) | Install and update apps from official sources with one tap; community catalog with an update bot (§6.2) |
-| **Phone access** (0.3, clipboard/notifications/open/share built) | Bluetooth, Wi-Fi, USB serial, clipboard, notifications and sensors for Linux through the app (§2.5) |
+| **Phone access** (0.3; clipboard, notifications, open/share, USB and Bluetooth serial built) | Bluetooth, Wi-Fi, USB serial, clipboard, notifications and sensors for Linux through the app (§2.5) |
 | **M7: Virtual capacity** | Find plugged-in machines and give heavy jobs to them automatically; manage VMs on remote hosts |
 
 ### 6.1 Virtual capacity (M7)

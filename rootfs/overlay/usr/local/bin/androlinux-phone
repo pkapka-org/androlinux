@@ -7,6 +7,11 @@
     androlinux-phone notify TITLE [TEXT] [--id N]
     androlinux-phone open URL-OR-FILE            (opens it in an Android app)
     androlinux-phone share [TEXT] [--file PATH]  (Android's share sheet)
+    androlinux-phone serial list                 (USB-C and paired Bluetooth serial devices)
+    androlinux-phone serial open [ID] [--name N] (makes /run/androlinux/tty/N)
+    androlinux-phone serial close NAME | --all
+    androlinux-phone serial reset NAME           (Arduino-style reset)
+    androlinux-phone serial bootloader NAME      (ESP32/ESP8266 download mode)
 
 Termux:API names work too: termux-clipboard-get, termux-clipboard-set,
 termux-notification, termux-open, termux-open-url, termux-share; and notify-send.
@@ -16,6 +21,7 @@ import os
 import sys
 
 from androlinux import phone
+from androlinux import serial as aserial
 
 
 def stdin_text() -> str:
@@ -38,6 +44,24 @@ def main_phone(argv):
     s = sub.add_parser("share", help="share text or a file with Android's share sheet")
     s.add_argument("text", nargs="*")
     s.add_argument("--file")
+    se = sub.add_parser("serial", help="USB and Bluetooth serial devices as Linux serial ports")
+    ses = se.add_subparsers(dest="serial_cmd", required=True)
+    ses.add_parser("list", help="devices the phone can see, and which are open")
+    so = ses.add_parser("open", help="open a device as a serial port")
+    so.add_argument("id", nargs="?", help="device id from 'serial list' (default: the only device)")
+    so.add_argument("--name", help="port name under /run/androlinux/tty (default: the id)")
+    so.add_argument("--no-hangup", action="store_true",
+                    help="leave DTR/RTS alone when programs open and close the port (no reset on open)")
+    so.add_argument("--mode", help="data bits, parity, stop bits the device needs if not 8N1 (e.g. 8E1, 7E1);"
+                    " the baud rate still follows the program")
+    so.add_argument("--foreground", action="store_true", help="stay in the foreground (Ctrl+C closes)")
+    sc = ses.add_parser("close", help="close a serial port")
+    sc.add_argument("name", nargs="?")
+    sc.add_argument("--all", action="store_true")
+    for cmd, text in (("reset", "pulse DTR/RTS like the Arduino IDE does before an upload"),
+                      ("bootloader", "put an ESP32/ESP8266 into download mode (then: esptool --before no_reset)")):
+        x = ses.add_parser(cmd, help=text)
+        x.add_argument("name")
     a = p.parse_args(argv)
 
     if a.cmd == "status":
@@ -57,6 +81,59 @@ def main_phone(argv):
             phone.share(path=a.file)
         else:
             phone.share(text=" ".join(a.text) if a.text else stdin_text())
+    elif a.cmd == "serial":
+        serial_command(a)
+
+
+def serial_command(a):
+    tty = aserial.tty_dir()
+    if a.serial_cmd == "list":
+        devices, bluetooth = aserial.devices()
+        names = {i["id"]: i["name"] for i in aserial.opened()}
+        if not devices:
+            print("No serial devices. Plug one into the USB-C port (an adapter may be needed),")
+            print("or pair a Bluetooth serial module in the phone's Bluetooth settings.")
+        for d in devices:
+            where = f"  -> {tty}/{names[d['id']]}" if d["id"] in names else ""
+            print(f"{d['id']:<18} {d['kind']:<10} {d['name']} ({d['detail']}){where}")
+        note = {"off": "Bluetooth is off: paired modules aren't listed.",
+                "no_permission": "Bluetooth devices appear after you allow access: run 'androlinux-phone serial open bt-...'"
+                                 " or allow 'Nearby devices' for AndroLinux in Android's settings.",
+                "unavailable": "This phone has no Bluetooth."}.get(bluetooth)
+        if note:
+            print(note)
+    elif a.serial_cmd == "open":
+        dev = a.id
+        if not dev:
+            devices, _ = aserial.devices()
+            real = [d for d in devices if d["kind"] != "test" and not d["open"]]
+            if len(real) != 1:
+                sys.exit("Say which device to open (see: androlinux-phone serial list)." if real
+                         else "No serial device found (see: androlinux-phone serial list).")
+            dev = real[0]["id"]
+        if dev.startswith(("usb-", "bt-")):
+            print("If the phone asks, allow access to the device.", file=sys.stderr)
+        result = aserial.open_port(dev, a.name, hangup=not a.no_hangup, foreground=a.foreground, mode=a.mode)
+        if a.foreground:
+            print(result)
+            return
+        print(f"Serial port ready: {result}")
+        print(f"  screen {result} 115200      (or minicom -D, picocom, pyserial, mpremote connect {result})")
+        print(f"  arduino-cli upload -p {result} ...    esptool --port {result} --before no_reset ...")
+        print(f"Close it with: androlinux-phone serial close {a.name or dev}")
+    elif a.serial_cmd == "close":
+        if a.all:
+            for info in aserial.opened():
+                aserial.close_port(info["name"])
+        elif a.name:
+            aserial.close_port(a.name)
+        else:
+            sys.exit("Say which port to close, or --all.")
+    elif a.serial_cmd == "reset":
+        aserial.reset(a.name)
+    elif a.serial_cmd == "bootloader":
+        aserial.bootloader(a.name)
+        print("In download mode. Now: esptool --port ... --before no_reset write_flash ...")
 
 
 def main_termux(name, argv):

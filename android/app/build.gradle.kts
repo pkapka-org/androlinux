@@ -62,6 +62,7 @@ dependencies {
 
     // Terminal (PTY + emulator + view) from the Termux project
     implementation("com.github.termux.termux-app:terminal-view:v0.118.1")
+    implementation("com.github.mik3y:usb-serial-for-android:3.12.0")   // USB serial drivers, MIT
 
     testImplementation("junit:junit:4.13.2")
 

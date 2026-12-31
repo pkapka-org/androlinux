@@ -86,6 +86,34 @@ class SetupOnDeviceTest {
         screenshot("02b-notification")
         device.pressBack()
         assertNotNull("Linux notification not shown", shown)
+
+        // Serial ports: the debug build's loopback device stands in for a USB or Bluetooth board.
+        // A Linux program opens the port at 9600 baud, writes, and reads the answer back.
+        File(app.paths.rootfs, "tmp/serial-test.py").writeText(
+            """
+            import os, select, termios, time, tty
+            fd = os.open("/run/androlinux/tty/test-loopback", os.O_RDWR | os.O_NOCTTY)
+            tty.setraw(fd)
+            a = termios.tcgetattr(fd); a[4] = a[5] = termios.B9600; termios.tcsetattr(fd, termios.TCSANOW, a)
+            time.sleep(0.8)
+            def ask(msg):
+                os.write(fd, msg); out = b""; end = time.time() + 10
+                while b"\n" not in out and time.time() < end:
+                    if select.select([fd], [], [], 0.5)[0]:
+                        out += os.read(fd, 200)
+                return out.decode().strip()
+            print("echo:", ask(b"hello board\n"))
+            print("device:", ask(b"PARAMS?\n"))
+            os.close(fd)
+            """.trimIndent() + "\n"
+        )
+        val serial = linux("androlinux-phone serial list; androlinux-phone serial open test-loopback && " +
+            "python3 /tmp/serial-test.py; androlinux-phone serial close test-loopback; echo closed=\$?")
+        assertTrue("serial list: $serial", serial.contains("test-loopback"))
+        assertTrue("serial open: $serial", serial.contains("Serial port ready: /run/androlinux/tty/test-loopback"))
+        assertTrue("serial echo: $serial", serial.contains("echo: hello board"))
+        assertTrue("serial settings: $serial", serial.contains("device: params=9600 8N1 dtr=1 rts=1"))
+        assertTrue("serial close: $serial", serial.contains("closed=0"))
         if (args.getString("network") != "false") {
             val out = linux("sudo apt-get install -y -q cowsay >/tmp/i.log 2>&1; echo rc=\$?; /usr/games/cowsay ok")
             assertTrue("apt install failed:\n$out", out.contains("rc=0"))
