@@ -207,7 +207,11 @@ sudo hoodfit keys remove <provider>
 
 # Hardware
 sudo hoodfit add gpu     --ssh user@host [--port 22] [--name gpu1]
+sudo hoodfit add gpu     --ssh "ssh -p 40022 root@1.2.3.4"    # paste the provider's connection line
+sudo hoodfit add gpu     --ssh ubuntu@host --key-file provider.pem   # a key the provider gave you
 sudo hoodfit add cpu     --ssh user@host [--name big-cpu]
+hoodfit keys show <name>               # the public SSH key, to paste into a provider's SSH keys page
+hoodfit register <name>                # log in once with a password and add the key (like ssh-copy-id)
 sudo hoodfit add kernel  --jupyter https://host:8888 [--name remote-py]
 sudo hoodfit add storage --ssh user@host:/path [--name drive]
 sudo hoodfit add <type>  --plugin <plugin-name>   # use a community provider plug-in
@@ -221,6 +225,15 @@ hoodfit shell <name>                   # open an SSH shell on that machine
 hoodfit sync <name> --push|--pull [--dir .]   # send or fetch files with remote storage
 hoodfit plugins                        # list installed plug-ins
 ```
+
+**SSH keys, end to end** (checked December 2026 against a real SSH server in the same Linux):
+`add` makes an ed25519 key pair; the private key goes only into the vault, and the public key
+is printed (and kept in the hardware list, so `keys show` can print it again). The user pastes
+it into the provider's SSH keys page, or `hoodfit register` adds it to the machine's
+`~/.ssh/authorized_keys` over one password login. `--key-file` instead copies a key the
+provider issued into the vault (passphrase-protected keys are refused, with the command to
+make a copy without one). Every later connection gets the key as a temporary 0600 file that is
+deleted right after.
 
 Storage is synced, not mounted: mounting (sshfs, rclone mount) needs FUSE,
 which apps can't use on unrooted Android. S3-compatible storage is planned

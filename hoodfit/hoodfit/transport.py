@@ -102,6 +102,30 @@ def key_file(vault: Vault | None, key_name: str | None) -> Iterator[str | None]:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+def public_from_private(private: str) -> str:
+    """The public key for a private key (also checks it's a usable, passphrase-free SSH key)."""
+    tmpdir = tempfile.mkdtemp(prefix="hoodfit-pub-")
+    try:
+        path = os.path.join(tmpdir, "id")
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(private if private.endswith("\n") else private + "\n")
+        try:
+            proc = subprocess.run([keygen_bin(), "-y", "-P", "", "-f", path],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+        except FileNotFoundError:
+            raise HoodfitError("ssh-keygen not found: sudo apt install openssh-client")
+        if proc.returncode != 0:
+            err = proc.stderr.decode(errors="replace").strip()
+            if "passphrase" in err.lower() or "incorrect" in err.lower():
+                raise HoodfitError("this key has a passphrase. Make a copy without one first:\n"
+                                   "  cp KEY /tmp/k && ssh-keygen -p -N '' -f /tmp/k   (then use /tmp/k, and delete it after)")
+            raise HoodfitError(f"not a usable SSH private key ({err or 'ssh-keygen -y failed'})")
+        return proc.stdout.decode().strip()
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 def generate_keypair(comment: str) -> tuple[str, str]:
     """Return (private_key, public_key) for a new ed25519 key."""
     tmpdir = tempfile.mkdtemp(prefix="hoodfit-keygen-")

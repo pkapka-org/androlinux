@@ -220,6 +220,78 @@ class TestHardware(Env):
         self.hoodfit("remove", "cpu")
         self.assertIsNone(Vault().get("ssh:cpu"))
 
+    def use_fake_keygen(self):
+        keygen = self.tmp / "ssh-keygen"
+        keygen.write_text(f"#!/bin/sh\nexec {sys.executable} {HERE / 'fake_keygen.py'} \"$@\"\n")
+        keygen.chmod(0o755)
+        os.environ["HOODFIT_SSH_KEYGEN"] = str(keygen)
+
+    def test_pasted_connection_lines(self):
+        from hoodfit.cli import parse_ssh
+        self.assertEqual(parse_ssh("root@1.2.3.4"), ("root@1.2.3.4", None, None))
+        self.assertEqual(parse_ssh("ssh -p 40022 root@1.2.3.4"), ("root@1.2.3.4", 40022, None))
+        self.assertEqual(parse_ssh("ssh root@1.2.3.4 -p 40022"), ("root@1.2.3.4", 40022, None))
+        self.assertEqual(parse_ssh("ssh -i ~/key.pem -o StrictHostKeyChecking=no ubuntu@gpu.example.net"),
+                         ("ubuntu@gpu.example.net", None, "~/key.pem"))
+        self.assertEqual(parse_ssh("ssh://user@host.example:2222"), ("user@host.example", 2222, None))
+        self.assertEqual(parse_ssh("user@box:data/notes"), ("user@box:data/notes", None, None))
+        with self.assertRaises(Exception):
+            parse_ssh("ssh -p 22")
+        # The parsed port is the one used.
+        rc, _, err = self.hoodfit("add", "cpu", "--ssh", "ssh -p 40022 user@box", "--no-keygen")
+        self.assertEqual(rc, 0, err)
+        self.hoodfit("test", "cpu")
+        opts = self.ssh_calls()[-1]["opts"]
+        self.assertEqual(opts[opts.index("-p") + 1], "40022")
+
+    def test_keys_show_and_register(self):
+        self.use_fake_keygen()
+        out = self.add_cpu(keygen=True)
+        self.assertIn("hoodfit register cpu", out)
+        rc, shown, _ = self.hoodfit("keys", "show", "cpu")
+        self.assertEqual(shown.strip(), "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTests androlinux-hoodfit-cpu")
+        for _ in range(2):   # registering twice lists the key once
+            rc, _, err = self.hoodfit("register", "cpu")
+            self.assertEqual(rc, 0, err)
+        keys = (self.remote / ".ssh" / "authorized_keys").read_text().splitlines()
+        self.assertEqual(keys, [shown.strip()])
+        # The login that adds the key uses a terminal (for a password) and no hoodfit key.
+        add_call = [c for c in self.ssh_calls() if "authorized_keys" in c["command"]][0]
+        self.assertIn("-t", add_call["opts"])
+        self.assertNotIn("-i", add_call["opts"])
+
+    def test_key_file_from_provider(self):
+        self.use_fake_keygen()
+        pem = self.tmp / "provider.pem"
+        pem.write_text("-----BEGIN OPENSSH PRIVATE KEY-----\nNAME:provider\n-----END OPENSSH PRIVATE KEY-----\n")
+        rc, out, err = self.hoodfit("add", "gpu", "--ssh", f"ssh -i {pem} -p 2200 ubuntu@box", "--name", "rented")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("you can delete that file", err)
+        self.assertNotIn("Add this public key", out)
+        self.assertIn("NAME:provider", Vault().get("ssh:rented"))
+        self.assertEqual(self.hoodfit("keys", "show", "rented")[1].strip(), "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeprovider provider")
+        registry = (self.tmp / "etc" / "hardware.json").read_text()
+        self.assertNotIn("PRIVATE KEY", registry)
+        self.hoodfit("test", "rented")
+        call = self.ssh_calls()[-1]
+        self.assertTrue(call["key_exists"])
+        self.assertEqual(call["opts"][call["opts"].index("-p") + 1], "2200")
+
+    def test_key_file_problems(self):
+        self.use_fake_keygen()
+        locked = self.tmp / "locked"
+        locked.write_text("-----BEGIN OPENSSH PRIVATE KEY-----\nENCRYPTED\n-----END OPENSSH PRIVATE KEY-----\n")
+        rc, _, err = self.hoodfit("add", "cpu", "--ssh", "u@box", "--key-file", str(locked))
+        self.assertEqual(rc, 2)
+        self.assertIn("passphrase", err)
+        notkey = self.tmp / "notes.txt"
+        notkey.write_text("hello")
+        rc, _, err = self.hoodfit("add", "cpu", "--ssh", "u@box", "--key-file", str(notkey))
+        self.assertIn("not a usable SSH private key", err)
+        rc, _, err = self.hoodfit("add", "cpu", "--ssh", "u@box", "--key-file", str(self.tmp / "missing"))
+        self.assertIn("can't read", err)
+        self.assertEqual(self.hoodfit("status", "--offline")[1].count("cpu"), 0)
+
     def test_plugins_listed(self):
         rc, out, _ = self.hoodfit("plugins")
         self.assertIn("builtin-gpu", out)
@@ -258,6 +330,11 @@ class TestRun(Env):
         rc, _, err = self.hoodfit("run", "--on", "big", "--", "python3", "sum.py")
         self.assertIn("sent 1 changed file(s)", err)
         self.assertEqual((self.project / "result.txt").read_text(), "10")
+
+    def test_no_sync_on_a_fresh_machine(self):
+        rc, _, err = self.hoodfit("run", "--on", "big", "--no-sync", "--", "pwd")
+        self.assertEqual(rc, 0, err)   # was "cd: ... No such file or directory"
+        self.assertTrue((self.remote / "androlinux-jobs").is_dir())
 
     def test_exit_code_is_passed_through(self):
         rc, _, err = self.hoodfit("run", "--on", "big", "--", "sh", "-c", "exit 3")

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import __version__, input as inputconf, plugins, sync
 from .config import HoodfitError, Registry
-from .transport import SSH, Unreachable, generate_keypair, key_file
+from .transport import SSH, Unreachable, generate_keypair, key_file, public_from_private
 from .vault import Vault, VaultError
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
@@ -47,6 +47,39 @@ def ask_secret(prompt: str, token: str | None, from_stdin: bool) -> str:
     if not secret.strip():
         raise HoodfitError("empty token")
     return secret
+
+
+def parse_ssh(text: str) -> tuple[str, int | None, str | None]:
+    """USER@HOST[:PATH], or a connection line pasted from a provider's page such as
+    'ssh -p 40022 root@1.2.3.4' or 'ssh -i key.pem ubuntu@host'. Returns (target, port, key file)."""
+    words = shlex.split(text)
+    if words and words[0] == "ssh":
+        words = words[1:]
+    target, port, key = None, None, None
+    it = iter(words)
+    for w in it:
+        if w == "-p":
+            port = int(next(it, "22"))
+        elif w.startswith("-p") and w[2:].isdigit():
+            port = int(w[2:])
+        elif w == "-i":
+            key = next(it, None)
+        elif w in ("-o", "-l", "-J", "-L", "-R", "-D", "-F"):
+            next(it, None)
+        elif w.startswith("-"):
+            continue
+        elif target is None:
+            target = w
+    if not target:
+        raise HoodfitError(f"no user@host in '{text}'")
+    if target.startswith("ssh://"):
+        rest = target[len("ssh://"):]
+        hostpart, _, _ = rest.partition("/")
+        if hostpart.count(":") == 1:
+            hostpart, p = hostpart.split(":")
+            port = int(p)
+        target = hostpart
+    return target, port, key
 
 
 def ssh_for(hw: dict, key_path: str | None, timeout: int = 10) -> SSH:
@@ -87,6 +120,19 @@ def cmd_keys_list(a) -> int:
     return 0
 
 
+def public_key_of(name: str, entry: dict) -> str:
+    if entry.get("public_key"):
+        return entry["public_key"]
+    if not entry.get("key"):
+        raise HoodfitError(f"'{name}' uses your own ~/.ssh keys, not a hoodfit key")
+    return public_from_private(Vault().get(entry["key"]) or "")
+
+
+def cmd_keys_show(a) -> int:
+    print(public_key_of(a.name, Registry().get(a.name)))
+    return 0
+
+
 def cmd_keys_remove(a) -> int:
     vault = Vault()
     name = a.name if ":" in a.name else f"token:{a.name}"
@@ -116,7 +162,11 @@ def cmd_add(a) -> int:
     if plugin["connect"] == "ssh":
         if not a.ssh:
             raise HoodfitError(f"{a.type} needs --ssh user@host")
-        target = a.ssh
+        target, port, key_from_line = parse_ssh(a.ssh)
+        if port and a.port == 22:
+            a.port = port
+        if key_from_line and not a.key_file:
+            a.key_file = key_from_line
         if a.type == "storage":
             host, sep, path = target.partition(":")
             target, entry["path"] = host, (path if sep and path else "androlinux-storage")
@@ -126,6 +176,15 @@ def cmd_add(a) -> int:
             raise HoodfitError("kernel needs --jupyter https://host:port")
         entry["url"] = a.jupyter.rstrip("/")
 
+    if a.key_file and a.no_keygen:
+        raise HoodfitError("use either --key-file or --no-keygen")
+    imported = None
+    if a.key_file:
+        try:
+            imported = Path(a.key_file).expanduser().read_text()
+        except OSError as err:
+            raise HoodfitError(f"can't read {a.key_file}: {err.strerror}")
+        imported_public = public_from_private(imported)
     needs_vault = (plugin["needs_key"] == "ssh" and not a.no_keygen) or plugin["needs_key"] == "token"
     vault = Vault() if needs_vault else None
     pin = None
@@ -134,10 +193,15 @@ def cmd_add(a) -> int:
         vault.pin_check(pin)
 
     public_key = None
-    if plugin["needs_key"] == "ssh" and not a.no_keygen:
+    if plugin["needs_key"] == "ssh" and imported is not None:
+        vault.set(f"ssh:{name}", imported, pin)
+        entry["key"] = f"ssh:{name}"
+        entry["public_key"] = imported_public
+    elif plugin["needs_key"] == "ssh" and not a.no_keygen:
         private, public_key = generate_keypair(f"androlinux-hoodfit-{name}")
         vault.set(f"ssh:{name}", private, pin)
         entry["key"] = f"ssh:{name}"
+        entry["public_key"] = public_key
     if plugin["needs_key"] == "token":
         secret = ask_secret(f"Token for '{name}': ", a.token, a.token_stdin)
         vault.set(f"token:{name}", secret, pin)
@@ -147,10 +211,37 @@ def cmd_add(a) -> int:
     items[name] = entry
     reg.save(items)
     say(f"plugged in '{name}' ({a.type}, plug-in {plugin['name']})")
-    if public_key:
-        print("\nAdd this public key to the machine (its ~/.ssh/authorized_keys, or your provider's SSH keys page):\n")
+    if imported is not None:
+        say(f"the key from {a.key_file} is now in the vault; you can delete that file: rm {shlex.quote(a.key_file)}")
+        print(f"Check the connection with:  hoodfit test {name}")
+    elif public_key:
+        print("\nAdd this public key to the machine (your provider's SSH keys page, or its ~/.ssh/authorized_keys):\n")
         print(public_key + "\n")
-        print(f"Then check it with:  hoodfit test {name}")
+        print(f"If the machine lets you log in with a password, hoodfit can add it for you:  hoodfit register {name}")
+        print(f"Then check it with:  hoodfit test {name}   (show the key again: hoodfit keys show {name})")
+    return 0
+
+
+def cmd_register(a) -> int:
+    """Puts the hoodfit public key into the machine's authorized_keys, logging in with a password
+    (or your own ~/.ssh keys) once, the way ssh-copy-id does."""
+    e = Registry().get(a.name)
+    if e.get("connect") != "ssh":
+        raise HoodfitError(f"'{a.name}' isn't an SSH machine")
+    pub = public_key_of(a.name, e)
+    q = shlex.quote(pub)
+    script = ("umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && "
+              f"(grep -qxF {q} ~/.ssh/authorized_keys || echo {q} >> ~/.ssh/authorized_keys) && echo hoodfit-key-added")
+    say(f"logging in to {e['target']} once to add the key (it may ask for the password)")
+    proc = SSH(e["target"], e.get("port", 22), None).run(script, tty=True, capture=True)
+    out = (proc.stdout or b"").decode(errors="replace")
+    if "hoodfit-key-added" not in out:
+        raise HoodfitError(f"couldn't add the key: {(proc.stderr or b'').decode(errors='replace').strip() or out.strip()}")
+    with key_file(vault_or_none(e), e.get("key")) as kp:
+        ok = ssh_for(e, kp).reachable()
+    if not ok:
+        raise HoodfitError("the key was added, but logging in with it still fails (does the server allow key logins?)")
+    say(f"key registered: '{a.name}' now connects without a password")
     return 0
 
 
@@ -270,7 +361,7 @@ def cmd_run(a) -> int:
         sent = sync.push(ssh, root, workdir, sync.changed(local, remote_before))
         say(f"running on '{a.on}' ({e['target']}) · sent {sent} changed file(s)")
 
-        full = f"cd {sync.remote_dir(workdir)} && {remote_cmd}"
+        full = f"mkdir -p {sync.remote_dir(workdir)} && cd {sync.remote_dir(workdir)} && {remote_cmd}"
         if token is not None:
             env = e.get("token_env", "HOODFIT_TOKEN")
             full = f"IFS= read -r {env} && export {env} && {full}"
@@ -423,22 +514,31 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--stdin", action="store_true", help="read the token from standard input")
     s.set_defaults(fn=cmd_keys_set)
     ks.add_parser("list", help="list saved names (never values)").set_defaults(fn=cmd_keys_list)
+    ksh = ks.add_parser("show", help="print the public SSH key of plugged-in hardware, to register it at a provider")
+    ksh.add_argument("name")
+    ksh.set_defaults(fn=cmd_keys_show)
     r = ks.add_parser("remove", help="delete a token")
     r.add_argument("name")
     r.set_defaults(fn=cmd_keys_remove)
 
     add = sub.add_parser("add", help="plug in hardware")
     add.add_argument("type", choices=plugins.TYPES)
-    add.add_argument("--ssh", metavar="USER@HOST[:PATH]")
+    add.add_argument("--ssh", metavar="USER@HOST[:PATH]",
+                     help="where to connect; a pasted line like 'ssh -p 40022 root@1.2.3.4' works too")
     add.add_argument("--jupyter", metavar="URL")
     add.add_argument("--port", type=int, default=22)
     add.add_argument("--name")
     add.add_argument("--plugin", help="community plug-in to use (see: hoodfit plugins)")
     add.add_argument("--no-keygen", action="store_true", help="use your own ~/.ssh keys instead")
+    add.add_argument("--key-file", help="use a private key the provider gave you (a copy goes into the vault)")
     tg = add.add_mutually_exclusive_group()
     tg.add_argument("--token", help=argparse.SUPPRESS)
     tg.add_argument("--token-stdin", action="store_true", help="read the token from standard input")
     add.set_defaults(fn=cmd_add)
+
+    reg_ = sub.add_parser("register", help="add hardware's public key to the machine, logging in once with a password")
+    reg_.add_argument("name")
+    reg_.set_defaults(fn=cmd_register)
 
     rm = sub.add_parser("remove", help="unplug hardware")
     rm.add_argument("name")

@@ -77,8 +77,13 @@ Limits come from the phone, not the system: CPU speed, RAM and storage. When a j
 ### Plugging in extra hardware (optional)
 
 ```bash
-# Add a rented GPU machine you can reach over SSH
+# Add a rented GPU machine you can reach over SSH: hoodfit makes a key and shows the
+# public half to paste into the provider's "SSH keys" page
 sudo hoodfit add gpu --ssh user@gpu.example.net
+#   ...or paste the provider's connection line:  --ssh "ssh -p 40022 root@1.2.3.4"
+#   ...or use a key file the provider gave you:  --key-file ~/Downloads/provider.pem
+hoodfit keys show gpu        # print the public key again
+hoodfit register gpu         # or let hoodfit add it, logging in once with the password
 
 # Or save a provider token (you'll be prompted, so it stays out of shell history)
 sudo hoodfit keys set my-provider
