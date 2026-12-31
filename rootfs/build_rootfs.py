@@ -38,7 +38,7 @@ HOODFIT_BIN = REPO / "hoodfit" / "bin" / "hoodfit"
 HOODFIT_PLUGINS = REPO / "hoodfit" / "plugins"
 
 LXC_INDEX = "https://images.linuxcontainers.org/images/debian/{release}/{arch}/default/"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 def overlay_files() -> dict[str, tuple[bytes | None, int]]:

@@ -101,7 +101,7 @@ class TestBuild(unittest.TestCase):
         env = dict(os.environ, HOODFIT_LIB=str(root / "usr/local/lib/hoodfit"))
         out = subprocess.run([sys.executable, str(root / "usr/local/bin/hoodfit"), "--version"],
                              capture_output=True, text=True, env=env)
-        self.assertEqual(out.stdout.strip(), "hoodfit 0.2.0", out.stderr)
+        self.assertEqual(out.stdout.strip(), "hoodfit 0.3.0", out.stderr)
 
 
 class TestSudoShim(unittest.TestCase):
