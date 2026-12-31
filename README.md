@@ -131,6 +131,22 @@ The app picks up changes within a couple of seconds. From a terminal you can als
 `androlinux-desktop start|stop|status`, and programs started in the app's terminal open
 their windows on the desktop.
 
+### SSH
+
+The `ssh` client is included: `ssh user@server`, `scp`, `rsync` and Git over SSH work as on
+any Linux. To SSH *into* the phone from another computer, use Dropbear on a port above 1024
+(Android doesn't let apps use lower ports):
+
+```bash
+sudo apt install dropbear-bin
+mkdir -p ~/.ssh && cat my-laptop-key.pub >> ~/.ssh/authorized_keys
+dropbear -R -p 8022               # then from the laptop: ssh -p 8022 root@<phone's Wi-Fi IP>
+```
+
+Debian's OpenSSH server (`openssh-server`) runs commands and `scp`, but its interactive
+sessions fail inside an app: it needs `UsePAM no`, and it stops when Android refuses its
+Linux audit log. Dropbear has neither problem.
+
 ### Using the phone from Linux
 
 Programs in Linux can use the phone through the app:
