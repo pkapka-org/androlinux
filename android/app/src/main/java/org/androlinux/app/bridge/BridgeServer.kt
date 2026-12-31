@@ -9,11 +9,16 @@ import java.io.File
 import kotlin.concurrent.thread
 
 /**
- * The bridge between Linux and the key vault: a Unix socket inside the rootfs
- * (/run/androlinux/vault.sock as Linux sees it). Only processes running as this
- * app's own user (that is, the Linux world) may talk to it.
+ * A bridge between Linux and the app: a Unix socket inside the rootfs (for example
+ * /run/androlinux/vault.sock as Linux sees it), one JSON request and one reply per
+ * connection. Only processes running as this app's own user (that is, the Linux world)
+ * may talk to it. Used for the key vault and for phone access.
  */
-class VaultServer(private val socketFile: File, private val protocol: VaultProtocol) {
+class BridgeServer(
+    private val socketFile: File,
+    private val name: String,
+    private val handle: (String) -> String,
+) {
     @Volatile private var server: LocalServerSocket? = null
     @Volatile private var bound: LocalSocket? = null
 
@@ -29,10 +34,10 @@ class VaultServer(private val socketFile: File, private val protocol: VaultProto
         server = srv
         socketFile.setReadable(false, false); socketFile.setReadable(true, true)
         socketFile.setWritable(false, false); socketFile.setWritable(true, true)
-        thread(name = "vault-server", isDaemon = true) {
+        thread(name = "$name-server", isDaemon = true) {
             while (server === srv) {
                 val client = try { srv.accept() } catch (e: Exception) { break }
-                thread(name = "vault-client", isDaemon = true) { serve(client) }
+                thread(name = "$name-client", isDaemon = true) { serve(client) }
             }
         }
     }
@@ -40,12 +45,12 @@ class VaultServer(private val socketFile: File, private val protocol: VaultProto
     private fun serve(client: LocalSocket) {
         client.use {
             if (it.peerCredentials.uid != Process.myUid()) {
-                Log.w(TAG, "refused vault connection from uid ${it.peerCredentials.uid}")
+                Log.w(TAG, "refused $name connection from uid ${it.peerCredentials.uid}")
                 return
             }
             it.soTimeout = 10_000
             val line = it.inputStream.bufferedReader().readLine() ?: return
-            it.outputStream.write((protocol.handleLine(line) + "\n").toByteArray())
+            it.outputStream.write((handle(line) + "\n").toByteArray())
             it.outputStream.flush()
         }
     }
@@ -58,5 +63,5 @@ class VaultServer(private val socketFile: File, private val protocol: VaultProto
         socketFile.delete()
     }
 
-    private companion object { const val TAG = "VaultServer" }
+    private companion object { const val TAG = "BridgeServer" }
 }

@@ -41,6 +41,7 @@ class LinuxSessionService : Service() {
         startInForeground()
         writeResolvConf()
         app.vaultServer.start()
+        app.phoneServer.start()
         wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "androlinux:session")
             .apply { setReferenceCounted(false); acquire(TimeUnit.HOURS.toMillis(4)) }
@@ -57,6 +58,7 @@ class LinuxSessionService : Service() {
     override fun onDestroy() {
         stopDesktop()
         app.vaultServer.stop()
+        app.phoneServer.stop()
         wakeLock?.takeIf { it.isHeld }?.release()
         super.onDestroy()
     }

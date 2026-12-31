@@ -74,6 +74,18 @@ class SetupOnDeviceTest {
         assertTrue(linux("realpath /etc/passwd").trim() == "/etc/passwd")
         assertTrue(linux("apt-get check; echo rc=\$?").contains("rc=0"))
         assertTrue(linux("hoodfit status --offline").contains("Nothing plugged in"))
+
+        // Phone access: Linux uses the phone's clipboard and notifications through the app.
+        val status = linux("androlinux-phone status")
+        assertTrue("phone bridge: $status", status.contains("connected to the phone"))
+        linux("echo -n copied-in-linux | termux-clipboard-set")
+        assertEquals("copied-in-linux", linux("androlinux-phone clipboard get").trim())
+        assertTrue(linux("notify-send 'Hello from Linux' 'phone bridge works'; echo rc=\$?").contains("rc=0"))
+        device.openNotification()
+        val shown = device.wait(Until.findObject(By.textContains("phone bridge works")), 10_000)
+        screenshot("02b-notification")
+        device.pressBack()
+        assertNotNull("Linux notification not shown", shown)
         if (args.getString("network") != "false") {
             val out = linux("sudo apt-get install -y -q cowsay >/tmp/i.log 2>&1; echo rc=\$?; /usr/games/cowsay ok")
             assertTrue("apt install failed:\n$out", out.contains("rc=0"))

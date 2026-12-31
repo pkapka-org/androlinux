@@ -131,6 +131,24 @@ The app picks up changes within a couple of seconds. From a terminal you can als
 `androlinux-desktop start|stop|status`, and programs started in the app's terminal open
 their windows on the desktop.
 
+### Using the phone from Linux
+
+Programs in Linux can use the phone through the app:
+
+```bash
+androlinux-phone notify "Training finished" "accuracy 0.93"   # a phone notification
+androlinux-phone clipboard set "copied from Linux"            # or: some-command | termux-clipboard-set
+androlinux-phone clipboard get
+androlinux-phone open https://www.debian.org                  # in the phone's browser
+androlinux-phone open ~/report.pdf                            # in an Android app
+androlinux-phone share --file ~/photo.png                     # Android's share sheet
+```
+
+From Python: `from androlinux import phone; phone.notify("Done")`. `notify-send` and Termux:API's
+names (`termux-clipboard-get`, `termux-notification`, `termux-open-url`, `termux-share`...) work too,
+so existing scripts run unchanged. Bluetooth, Wi-Fi status and USB devices come next
+([design](docs/DESIGN.md), §2.5).
+
 See [docs/DESIGN.md](docs/DESIGN.md) for the full design and the `hoodfit` command reference.
 
 ---

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Termux:API-compatible name for androlinux-phone.
+exec androlinux-phone --as termux-open "$@"

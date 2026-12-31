@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Use the phone from Linux.
+
+    androlinux-phone status
+    androlinux-phone clipboard get
+    androlinux-phone clipboard set [TEXT]        (no TEXT: reads standard input)
+    androlinux-phone notify TITLE [TEXT] [--id N]
+    androlinux-phone open URL-OR-FILE            (opens it in an Android app)
+    androlinux-phone share [TEXT] [--file PATH]  (Android's share sheet)
+
+Termux:API names work too: termux-clipboard-get, termux-clipboard-set,
+termux-notification, termux-open, termux-open-url, termux-share; and notify-send.
+"""
+import argparse
+import os
+import sys
+
+from androlinux import phone
+
+
+def stdin_text() -> str:
+    return "" if sys.stdin.isatty() else sys.stdin.read()
+
+
+def main_phone(argv):
+    p = argparse.ArgumentParser(prog="androlinux-phone", description="Use the phone from Linux.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("status", help="check the connection to the phone")
+    c = sub.add_parser("clipboard", help="read or set the phone's clipboard")
+    c.add_argument("action", choices=["get", "set"])
+    c.add_argument("text", nargs="*")
+    n = sub.add_parser("notify", help="show a notification on the phone")
+    n.add_argument("title")
+    n.add_argument("text", nargs="*")
+    n.add_argument("--id", type=int, help="replace the notification with this id")
+    o = sub.add_parser("open", help="open a link or file in an Android app")
+    o.add_argument("target")
+    s = sub.add_parser("share", help="share text or a file with Android's share sheet")
+    s.add_argument("text", nargs="*")
+    s.add_argument("--file")
+    a = p.parse_args(argv)
+
+    if a.cmd == "status":
+        r = phone.ping()
+        print(f"connected to the phone (protocol {r['version']}): {', '.join(r.get('features', []))}")
+    elif a.cmd == "clipboard":
+        if a.action == "get":
+            sys.stdout.write(phone.clipboard_get())
+        else:
+            phone.clipboard_set(" ".join(a.text) if a.text else stdin_text())
+    elif a.cmd == "notify":
+        print(phone.notify(a.title, " ".join(a.text), a.id))
+    elif a.cmd == "open":
+        phone.open(a.target)
+    elif a.cmd == "share":
+        if a.file:
+            phone.share(path=a.file)
+        else:
+            phone.share(text=" ".join(a.text) if a.text else stdin_text())
+
+
+def main_termux(name, argv):
+    """The same features under Termux:API's command names, so existing scripts work."""
+    if name == "termux-clipboard-get":
+        sys.stdout.write(phone.clipboard_get())
+    elif name == "termux-clipboard-set":
+        phone.clipboard_set(" ".join(argv) if argv else stdin_text())
+    elif name == "termux-notification":
+        p = argparse.ArgumentParser(prog=name)
+        p.add_argument("-t", "--title", default="")
+        p.add_argument("-c", "--content")
+        p.add_argument("-i", "--id")
+        a, _ignored = p.parse_known_args(argv)
+        content = a.content if a.content is not None else stdin_text().rstrip("\n")
+        nid = int(a.id) if a.id and a.id.isdigit() else None
+        phone.notify(a.title or "AndroLinux", content, nid)
+    elif name == "termux-open-url":
+        if not argv:
+            sys.exit(f"usage: {name} URL")
+        phone.open(argv[0])
+    elif name == "termux-open":
+        p = argparse.ArgumentParser(prog=name)
+        p.add_argument("--send", action="store_true")
+        p.add_argument("--view", action="store_true")
+        p.add_argument("--chooser", action="store_true")
+        p.add_argument("--content-type")
+        p.add_argument("target")
+        a = p.parse_args(argv)
+        if a.send:
+            phone.share(path=a.target)
+        else:
+            phone.open(a.target)
+    elif name == "termux-share":
+        p = argparse.ArgumentParser(prog=name)
+        p.add_argument("-a", "--action", default="send")
+        p.add_argument("-c", "--content-type")
+        p.add_argument("-d", "--default-receiver", action="store_true")
+        p.add_argument("-t", "--title")
+        p.add_argument("file", nargs="?")
+        a = p.parse_args(argv)
+        if a.file and a.action == "view":
+            phone.open(a.file)
+        elif a.file:
+            phone.share(path=a.file)
+        else:
+            phone.share(text=stdin_text())
+    elif name == "notify-send":
+        # notify-send [OPTIONS] SUMMARY [BODY]: options are accepted and ignored.
+        takes_value = {"-u", "--urgency", "-t", "--expire-time", "-i", "--icon", "-a", "--app-name",
+                       "-c", "--category", "-h", "--hint", "-A", "--action", "-r", "--replace-id"}
+        words, it = [], iter(argv)
+        for w in it:
+            if w in takes_value:
+                next(it, None)
+            elif w.startswith("-"):
+                continue
+            else:
+                words.append(w)
+        if not words:
+            sys.exit("usage: notify-send SUMMARY [BODY]")
+        phone.notify(words[0], " ".join(words[1:]))
+    else:
+        sys.exit(f"unknown command name: {name}")
+
+
+def main():
+    argv = sys.argv[1:]
+    name = os.path.basename(sys.argv[0])
+    if argv[:1] == ["--as"] and len(argv) > 1:
+        name, argv = argv[1], argv[2:]
+    try:
+        if name == "androlinux-phone":
+            main_phone(argv)
+        else:
+            main_termux(name, argv)
+    except phone.PhoneError as e:
+        print(f"{name}: {e}", file=sys.stderr)
+        sys.exit(2 if e.code in ("unavailable", "timeout") else 1)
+
+
+if __name__ == "__main__":
+    main()

@@ -91,12 +91,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        org.androlinux.app.phone.AppVisibility.started++
         // Flag 0: don't create the service just by binding. It starts only once Linux is
         // installed (LinuxSessionService.start), and the binding then connects by itself.
         bindService(Intent(this, LinuxSessionService::class.java), connection, 0)
     }
 
     override fun onStop() {
+        org.androlinux.app.phone.AppVisibility.started--
         unbindService(connection)
         super.onStop()
     }

@@ -25,10 +25,12 @@ data class LinuxPaths(
     val loader get() = File(nativeLibDir, "libproot-loader.so")
     val loader32 get() = File(nativeLibDir, "libproot-loader32.so")
     val vaultSocketOutside get() = File(rootfs, VAULT_SOCKET_INSIDE.removePrefix("/"))
+    val phoneSocketOutside get() = File(rootfs, PHONE_SOCKET_INSIDE.removePrefix("/"))
     val procFakes get() = File(rootfs.parentFile, "proc-fakes")
 
     companion object {
         const val VAULT_SOCKET_INSIDE = "/run/androlinux/vault.sock"
+        const val PHONE_SOCKET_INSIDE = "/run/androlinux/phone.sock"
     }
 }
 
@@ -94,6 +96,7 @@ object ProotCommand {
             "TMPDIR" to "/tmp",
             "PATH" to LINUX_PATH,
             "HOODFIT_VAULT_SOCKET" to LinuxPaths.VAULT_SOCKET_INSIDE,
+            "ANDROLINUX_PHONE_SOCKET" to LinuxPaths.PHONE_SOCKET_INSIDE,
         )
         linuxEnv.putAll(extraEnv)
         argv += "/usr/bin/env"

@@ -133,7 +133,7 @@ Unicode), sending the Android clipboard to Linux, faster picture encoding (ZRLE)
 slow on low-end phones, and a native X server later (M6).
 
 
-### 2.5 Phone access from Linux (proposal for 0.3)
+### 2.5 Phone access from Linux (0.3; first part built)
 
 Linux inside proot can't touch the phone's radios or devices directly: there is no root,
 no `/dev` access for Bluetooth or USB, and Android owns the Wi-Fi. The app does have that
@@ -154,6 +154,15 @@ Settings → *Phone access* shows what has been used and can turn it off.
 
 Termux:API already offers many of these as `termux-*` commands; AndroLinux should provide the
 same command names as aliases so existing scripts work unchanged.
+
+**Built (December 2026):** clipboard both ways, notifications, opening links and files in
+Android apps, and the share sheet: `PhoneProtocol.kt` (requests, checks, Linux-to-phone path
+mapping), `AndroidPhone.kt` (the Android calls), `BridgeServer.kt` (the socket, shared with the
+vault), and in Linux `androlinux-phone`, the `androlinux.phone` Python module, `notify-send` and
+the Termux:API names. Android only lets the app on screen read the clipboard or open other
+apps; when AndroLinux is in the background, `open` and `share` post a notification to tap
+instead. Files are handed out through a FileProvider, only from inside Linux or shared storage
+(symlinks pointing elsewhere and `..` are refused).
 
 Build order: clipboard, notifications and open-link first (no permissions, most used), then
 USB serial and Bluetooth serial (makers and electronics work), then Wi-Fi status/scan, BLE,
@@ -312,7 +321,7 @@ filter. Always confirm a fix inside the app itself.
 | **M5: Plug-ins** | Signed apt repository, first community manifests, Hardware screen in the GUI |
 | **M6: Polish** | Native X11, audio, external display, armv7 build, offline image sharing |
 | **App Center** (proposal, 0.3) | Install and update apps from official sources with one tap; community catalog with an update bot (§6.2) |
-| **Phone access** (proposal, 0.3) | Bluetooth, Wi-Fi, USB serial, clipboard, notifications and sensors for Linux through the app (§2.5) |
+| **Phone access** (0.3, clipboard/notifications/open/share built) | Bluetooth, Wi-Fi, USB serial, clipboard, notifications and sensors for Linux through the app (§2.5) |
 | **M7: Virtual capacity** | Find plugged-in machines and give heavy jobs to them automatically; manage VMs on remote hosts |
 
 ### 6.1 Virtual capacity (M7)

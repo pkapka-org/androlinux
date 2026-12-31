@@ -4,7 +4,10 @@ import android.app.Application
 import android.os.Build
 import org.androlinux.app.bridge.KeyVault
 import org.androlinux.app.bridge.VaultProtocol
-import org.androlinux.app.bridge.VaultServer
+import org.androlinux.app.bridge.BridgeServer
+import org.androlinux.app.phone.AndroidPhone
+import org.androlinux.app.phone.LinuxFiles
+import org.androlinux.app.phone.PhoneProtocol
 import org.androlinux.app.linux.LinuxPaths
 import org.androlinux.app.linux.RootfsInstaller
 import org.androlinux.app.linux.linuxArchFor
@@ -38,7 +41,13 @@ class AndroLinuxApp : Application() {
 
     val vault: VaultProtocol by lazy { VaultProtocol(KeyVault(this)) }
 
-    val vaultServer: VaultServer by lazy { VaultServer(paths.vaultSocketOutside, vault) }
+    val vaultServer: BridgeServer by lazy { BridgeServer(paths.vaultSocketOutside, "vault", vault::handleLine) }
+
+    /** Phone access for Linux: clipboard, notifications, opening links and files, sharing. */
+    val phoneServer: BridgeServer by lazy {
+        val protocol = PhoneProtocol(AndroidPhone(this), LinuxFiles(paths.rootfs, paths.sharedStorage))
+        BridgeServer(paths.phoneSocketOutside, "phone", protocol::handleLine)
+    }
 
     val installer: RootfsInstaller by lazy { RootfsInstaller(paths, File(cacheDir, "downloads")) }
 }

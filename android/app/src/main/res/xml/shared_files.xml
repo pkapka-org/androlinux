@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Files Linux can hand to Android apps with `androlinux-phone open` and `share`. -->
+<paths>
+    <files-path name="linux" path="linux/rootfs/" />
+    <external-path name="sdcard" path="." />
+</paths>
